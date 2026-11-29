@@ -78,6 +78,7 @@ export function InternalLayout({ children }: { children: ReactNode }) {
             <span className="tracking-[-.01em]">edi<span className="text-[#6b6b70]">-developer</span><span className="internal-mono text-[#9B9BA1]">.dev</span></span>
           </Link>
           <div className="internal-mono flex items-center gap-5 text-[13px] text-[#9B9BA1]">
+            <Link href="/privacidad" className="internal-nav-link">{es ? "Privacidad" : "Privacy"}</Link>
             <a href="https://github.com/edinsonnm" target="_blank" rel="noopener noreferrer" className="internal-nav-link">GitHub ↗</a>
             <a href="https://linkedin.com/in/edinsonnm" target="_blank" rel="noopener noreferrer" className="internal-nav-link">LinkedIn ↗</a>
           </div>

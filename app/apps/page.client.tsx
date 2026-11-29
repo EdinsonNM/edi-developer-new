@@ -49,6 +49,7 @@ export function AppsPageClient() {
             {t.appsSectionTitle}
           </h1>
           <p className="mt-3 text-lg text-[#9B9BA1]">{t.appsSectionSubtitle}</p>
+          <Link href="/privacidad" className="inline-block mt-5 text-sm text-[#c4d7ff] underline underline-offset-4">Privacidad de las aplicaciones / App privacy →</Link>
         </div>
 
         <div className="space-y-8">

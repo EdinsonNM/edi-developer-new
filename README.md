@@ -46,3 +46,17 @@ Solo las variables con prefijo `NEXT_PUBLIC_` están disponibles en el cliente. 
 ## Licencia
 
 MIT.
+## Políticas de privacidad de aplicaciones
+
+El centro público está en `/privacidad`. Cada aplicación conserva una URL propia:
+`/apps/{slug}/privacidad` (Chilalo: `/apps/chilalo/privacidad`). Son páginas
+prerenderizadas: no requieren sesión ni JavaScript para leer su contenido.
+
+Para actualizar una política, edita su entrada en `lib/app-privacy.ts`, incrementa
+`version` y ajusta `updatedAt`. Conserva el `slug` para mantener el enlace usado en
+Google Play. Git guarda el historial de versiones. Revisa que el documento y la
+declaración de Seguridad de datos describan la misma versión de la app.
+
+Para añadir otra aplicación, agrega una entrada con sus prácticas reales y su
+icono en `public/apps/`. El centro y las rutas se generan a partir de ese catálogo;
+no se reutiliza automáticamente el texto de Chilalo en otras apps.

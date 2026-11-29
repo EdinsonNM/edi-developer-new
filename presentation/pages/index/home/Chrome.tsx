@@ -190,6 +190,7 @@ export function Footer({ t, sections }: { t: T; sections: SectionRef[] }) {
             {sections.map((s) => (
               <a key={s.id} href={s.href} data-hov className="hm-link-mono text-sm text-[#d4d4d2]">{s.label}</a>
             ))}
+            <a href="/privacidad" data-hov className="hm-link-mono text-sm text-[#d4d4d2]">Privacidad / Privacy</a>
           </div>
         </div>
         <div>
