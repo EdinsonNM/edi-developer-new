@@ -1,5 +1,5 @@
 /** Email profesional visible en el sitio (footer / mailto). */
-export const CONTACT_EMAIL = "edi.dveloper.dev@gmail.com";
+export const CONTACT_EMAIL = "edi.developer.dev@gmail.com";
 
 /** Endpoint Formspree para el formulario de contacto. */
 export const FORMSPREE_URL = "https://formspree.io/f/mdkbwwro";
