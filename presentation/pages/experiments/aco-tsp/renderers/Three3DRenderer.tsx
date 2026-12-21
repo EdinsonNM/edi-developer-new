@@ -6,7 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { SimulationSnapshot } from "@/application/aco-tsp";
 import type { CityMap } from "@/domain/aco-tsp";
 import { createWindowTexture, hash01 } from "./city-scenery";
-import { antRgb, streetAlpha, type TspRendererProps } from "./types";
+import { antRgb, pheromoneRgb, streetAlpha, type TspRendererProps } from "./types";
 
 const WORLD = 100; // el mapa 0..1 se extiende a [-50, 50] en X/Z
 const ROAD = 1.7; // ancho de calle
@@ -356,7 +356,13 @@ export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }
         const heat = city.heatMesh;
         for (let i = 0; i < snap.map.segments.length; i++) {
           const a = streetAlpha(snap.streetHeat[i] ?? 0, snap.freshTrail[i] ?? 0);
-          heat.setColorAt(i, col.setRGB(a, 0.62 * a, 0.12 * a));
+          if (a < 0.02) {
+            heat.setColorAt(i, col.setRGB(0, 0, 0));
+            continue;
+          }
+          const [r, g, b] = pheromoneRgb(a);
+          col.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace).multiplyScalar(0.35 + 0.65 * a);
+          heat.setColorAt(i, col);
         }
         if (heat.instanceColor) heat.instanceColor.needsUpdate = true;
       }

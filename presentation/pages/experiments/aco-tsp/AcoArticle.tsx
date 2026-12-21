@@ -13,7 +13,7 @@ interface Section {
 }
 
 const ES: { heading: string; sections: Section[] } = {
-  heading: "Cómo funciona",
+  heading: "El algoritmo en detalle",
   sections: [
     {
       title: "Hormigas que resuelven problemas",
@@ -58,12 +58,12 @@ const ES: { heading: string; sections: Section[] } = {
       ],
     },
     {
-      title: "Qué estás viendo",
+      title: "Pruébalo: qué estás viendo",
       bullets: [
         { term: "Pin naranja", text: "El hotel, de donde salen y a donde vuelven las hormigas." },
         { term: "Pines azules", text: "Los lugares a visitar. El número indica el orden en la mejor ruta." },
         { term: "Hormigas", text: "Las rojas están explorando y las ámbar van por un tramo con mucha feromona." },
-        { term: "Calles ámbar", text: "El rastro de feromona. Brillan más cuantas más hormigas pasan y se apagan cuando la feromona se evapora." },
+        { term: "Calles de colores", text: "El rastro de feromona, en una escala de calor: violeta = rastro débil, magenta y naranja = reforzado, amarillo-blanco = el camino favorito de la colonia. Se apagan cuando la feromona se evapora." },
         { term: "Línea verde", text: "La mejor ruta encontrada hasta ahora." },
       ],
     },
@@ -102,7 +102,7 @@ const ES: { heading: string; sections: Section[] } = {
 };
 
 const EN: { heading: string; sections: Section[] } = {
-  heading: "How it works",
+  heading: "The algorithm in detail",
   sections: [
     {
       title: "Ants that solve problems",
@@ -141,12 +141,12 @@ const EN: { heading: string; sections: Section[] } = {
       ],
     },
     {
-      title: "What you are seeing",
+      title: "Try it: what you are seeing",
       bullets: [
         { term: "Orange pin", text: "The hotel, where ants leave from and return to." },
         { term: "Blue pins", text: "Places to visit. The number is the order in the best tour." },
         { term: "Ants", text: "Red ones are exploring; amber ones are on a segment with strong pheromone." },
-        { term: "Amber streets", text: "The pheromone trail. They glow brighter as more ants pass and fade as pheromone evaporates." },
+        { term: "Colored streets", text: "The pheromone trail on a heat scale: violet = weak trail, magenta and orange = reinforced, yellow-white = the colony's favorite path. They fade as pheromone evaporates." },
         { term: "Green line", text: "The best tour found so far." },
       ],
     },
@@ -182,14 +182,28 @@ const EN: { heading: string; sections: Section[] } = {
   ],
 };
 
-export function AcoArticle({ es }: { es: boolean }) {
+/** Partes del artículo: contexto (antes de la simulación), leyenda y detalle. */
+export type ArticlePart = "intro" | "legend" | "details";
+
+const PARTS: Record<ArticlePart, number[]> = {
+  intro: [0, 1],
+  legend: [4],
+  details: [2, 3, 5, 6, 7],
+};
+
+export function AcoArticle({ es, part }: { es: boolean; part: ArticlePart }) {
   const content = es ? ES : EN;
+  const sections = PARTS[part].map((i) => content.sections[i]);
   return (
-    <article className="mt-16 max-w-3xl">
-      <h2 className="text-3xl font-bold tracking-tight text-[#FAFAF9]">{content.heading}</h2>
-      {content.sections.map((s) => (
-        <section key={s.title} className="mt-10">
-          <h3 className="text-xl font-semibold text-[#FAFAF9]">{s.title}</h3>
+    <article className="max-w-3xl">
+      {part === "details" && <h2 className="text-3xl font-bold tracking-tight text-[#FAFAF9]">{content.heading}</h2>}
+      {sections.map((s, idx) => (
+        <section key={s.title} className={idx === 0 && part !== "details" ? "" : "mt-10"}>
+          {part === "intro" ? (
+            <h2 className="text-2xl font-semibold text-[#FAFAF9]">{s.title}</h2>
+          ) : (
+            <h3 className="text-xl font-semibold text-[#FAFAF9]">{s.title}</h3>
+          )}
           {s.paragraphs?.map((p) => (
             <p key={p} className="mt-3 leading-relaxed text-[#b4b4b9]">
               {p}

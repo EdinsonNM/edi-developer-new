@@ -20,8 +20,8 @@ const copy = (es: boolean) => ({
   eyebrow: es ? "EXPERIMENTO · METAHEURÍSTICAS" : "EXPERIMENT · METAHEURISTICS",
   title: es ? "Colonia de hormigas: la ruta del turista" : "Ant colony: the tourist's route",
   intro: es
-    ? "Un turista quiere conocer varios lugares de la ciudad saliendo y volviendo a su hotel. Las hormigas salen del hotel, caminan por las calles y doblan en las esquinas; donde la ruta es corta dejan más feromona y las siguientes la siguen. Sin matrices: las feromonas viven en listas enlazadas."
-    : "A tourist wants to visit several places in the city, leaving from and returning to the hotel. Ants leave the hotel, walk the streets and turn at corners; on short routes they leave more pheromone and the next ants follow it. No matrices: pheromones live in linked lists.",
+    ? "¿Cómo puede una colonia de hormigas, sin un líder ni un mapa, encontrar el camino más corto? En este experimento uso esa misma idea para resolver un problema clásico de la computación: planificar la ruta de un turista por una ciudad. Abajo te cuento qué es el algoritmo de colonia de hormigas, puedes verlo funcionar en vivo y al final explico cómo está hecho y dónde se usa."
+    : "How can an ant colony, with no leader and no map, find the shortest path? In this experiment I use that same idea to solve a classic computing problem: planning a tourist's route through a city. Below I explain what the ant colony algorithm is, you can watch it run live, and at the end I explain how it is built and where it is used.",
   play: es ? "Iniciar" : "Start",
   pause: es ? "Pausar" : "Pause",
   step: es ? "Paso" : "Step",
@@ -147,45 +147,75 @@ export function AcoTspExperiment() {
       <h1 className="mt-3 text-4xl font-bold tracking-tight text-[#FAFAF9] md:text-5xl">{t.title}</h1>
       <p className="mt-4 max-w-3xl text-lg text-[#9B9BA1]">{t.intro}</p>
 
-      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[1fr_320px]">
-        {/* vista */}
-        <section className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.08] px-4 py-3">
-            <div className="internal-mono flex overflow-hidden rounded-full border border-white/10 text-xs">
-              {(["2d", "3d"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMode(m)}
-                  className={cn("px-3.5 py-1.5 uppercase", mode === m ? "bg-[#FAFAF9] text-[#0A0A0B]" : "text-[#9B9BA1]")}
-                >
-                  {m}
-                </button>
-              ))}
+      <div className="mt-12">
+        <AcoArticle es={es} part="intro" />
+      </div>
+      <div className="mt-12">
+        <AcoArticle es={es} part="legend" />
+      </div>
+
+      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          {/* vista */}
+          <section className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.08] px-4 py-3">
+              <div className="internal-mono flex overflow-hidden rounded-full border border-white/10 text-xs">
+                {(["2d", "3d"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMode(m)}
+                    className={cn("px-3.5 py-1.5 uppercase", mode === m ? "bg-[#FAFAF9] text-[#0A0A0B]" : "text-[#9B9BA1]")}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Btn primary onClick={sim.toggleRunning} disabled={snapshot.stops.length < 3}>
+                  {sim.running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                  {sim.running ? t.pause : t.play}
+                </Btn>
+                <Btn onClick={sim.step} disabled={sim.running || snapshot.stops.length < 3}>
+                  <SkipForward className="h-4 w-4" />
+                  {t.step}
+                </Btn>
+                <Btn onClick={sim.resetColony}>
+                  <RotateCcw className="h-4 w-4" />
+                  {t.reset}
+                </Btn>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Btn primary onClick={sim.toggleRunning} disabled={snapshot.stops.length < 3}>
-                {sim.running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                {sim.running ? t.pause : t.play}
-              </Btn>
-              <Btn onClick={sim.step} disabled={sim.running || snapshot.stops.length < 3}>
-                <SkipForward className="h-4 w-4" />
-                {t.step}
-              </Btn>
-              <Btn onClick={sim.resetColony}>
-                <RotateCcw className="h-4 w-4" />
-                {t.reset}
-              </Btn>
+            <div className="relative aspect-square w-full sm:aspect-[4/3]">
+              <Renderer snapshot={snapshot} onAddStop={sim.addStop} showBestTour={showBest} placeName={nameOf} />
             </div>
+            <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#6b6b70]">{t.hint}</p>
+          </section>
+
+        <div className="mt-12">
+            <AcoArticle es={es} part="details" />
           </div>
-          <div className="relative aspect-square w-full sm:aspect-[4/3]">
-            <Renderer snapshot={snapshot} onAddStop={sim.addStop} showBestTour={showBest} placeName={nameOf} />
-          </div>
-          <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#6b6b70]">{t.hint}</p>
-        </section>
+
+        <div className="mt-14 max-w-3xl">
+          <section>
+            <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.archTitle}</h2>
+            <p className="mt-4 text-[#9B9BA1]">{t.arch}</p>
+            <pre className="internal-mono mt-4 overflow-x-auto rounded-xl border border-white/[.08] bg-black/40 p-4 text-xs leading-relaxed text-[#9B9BA1]">
+  {`domain/aco-tsp/        ← colonia, hormigas, red de calles
+  application/aco-tsp/   ← caso de uso TspSimulation
+  infra/aco-tsp/         ← generador de ciudad (cuadras)
+  presentation/…/aco-tsp/
+    use-tsp-simulation   ← controlador React
+    renderers/
+      Canvas2DRenderer   ← vista 2D
+      Three3DRenderer    ← vista 3D`}
+            </pre>
+          </section>
+        </div>
+        </div>
 
         {/* panel */}
-        <aside className="space-y-5">
+        <aside className="space-y-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1">
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-white/[.08] bg-white/[.03] p-3">
               <p className="text-xs text-[#6b6b70]">{t.iteration}</p>
@@ -276,25 +306,6 @@ export function AcoTspExperiment() {
             </label>
           </div>
         </aside>
-      </div>
-
-      <AcoArticle es={es} />
-
-      <div className="mt-14 max-w-3xl">
-        <section>
-          <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.archTitle}</h2>
-          <p className="mt-4 text-[#9B9BA1]">{t.arch}</p>
-          <pre className="internal-mono mt-4 overflow-x-auto rounded-xl border border-white/[.08] bg-black/40 p-4 text-xs leading-relaxed text-[#9B9BA1]">
-{`domain/aco-tsp/        ← colonia, hormigas, red de calles
-application/aco-tsp/   ← caso de uso TspSimulation
-infra/aco-tsp/         ← generador de ciudad (cuadras)
-presentation/…/aco-tsp/
-  use-tsp-simulation   ← controlador React
-  renderers/
-    Canvas2DRenderer   ← vista 2D
-    Three3DRenderer    ← vista 3D`}
-          </pre>
-        </section>
       </div>
     </main>
   );

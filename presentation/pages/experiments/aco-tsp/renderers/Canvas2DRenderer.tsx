@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import type { SimulationSnapshot } from "@/application/aco-tsp";
 import type { CityMap } from "@/domain/aco-tsp";
 import { hash01 } from "./city-scenery";
-import { antRgb, streetAlpha, type TspRendererProps } from "./types";
+import { antRgb, pheromoneRgb, streetAlpha, type TspRendererProps } from "./types";
 
 const PAD = 14;
 
@@ -156,11 +156,16 @@ export function Canvas2DRenderer({ snapshot, onAddStop, showBestTour, placeName 
         if (alpha < 0.02) return;
         const a = map.nodes[s.a];
         const b = map.nodes[s.b];
-        ctx.strokeStyle = `rgba(251, 191, 36, ${0.15 + alpha * 0.7})`;
-        ctx.lineWidth = road * (0.25 + alpha * 0.55);
+        const [r, g, bl] = pheromoneRgb(alpha);
         ctx.beginPath();
         ctx.moveTo(X(a.x), Y(a.y));
         ctx.lineTo(X(b.x), Y(b.y));
+        // halo + núcleo: las calles más reforzadas "brillan"
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${bl}, ${0.12 + alpha * 0.28})`;
+        ctx.lineWidth = road * (0.6 + alpha * 1.1);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${bl}, ${0.45 + alpha * 0.55})`;
+        ctx.lineWidth = road * (0.18 + alpha * 0.42);
         ctx.stroke();
       });
 

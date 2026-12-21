@@ -33,3 +33,30 @@ export function antRgb(trail: number): [number, number, number] {
 export function streetAlpha(heat: number, fresh: number): number {
   return Math.max(trailAlpha(heat), Math.min(1, fresh));
 }
+
+/**
+ * Gama térmica de la feromona (tipo "inferno"): violeta tenue → magenta →
+ * naranja → amarillo → blanco caliente. Hace visible cuánto se ha reforzado
+ * cada calle, no solo si fue pisada.
+ */
+const HEAT_STOPS: [number, number, number, number][] = [
+  [0.0, 76, 29, 149],
+  [0.25, 192, 38, 211],
+  [0.5, 244, 63, 94],
+  [0.72, 249, 115, 22],
+  [0.88, 250, 204, 21],
+  [1.0, 255, 251, 214],
+];
+
+export function pheromoneRgb(t: number): [number, number, number] {
+  const v = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  for (let i = 1; i < HEAT_STOPS.length; i++) {
+    const [p1, r1, g1, b1] = HEAT_STOPS[i];
+    if (v <= p1) {
+      const [p0, r0, g0, b0] = HEAT_STOPS[i - 1];
+      const k = (v - p0) / (p1 - p0);
+      return [Math.round(r0 + (r1 - r0) * k), Math.round(g0 + (g1 - g0) * k), Math.round(b0 + (b1 - b0) * k)];
+    }
+  }
+  return [255, 251, 214];
+}
