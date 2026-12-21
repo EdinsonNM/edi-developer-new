@@ -123,6 +123,34 @@ export class StreetNetwork {
     return out;
   }
 
+  /**
+   * Una ruta más corta elegida al azar entre todas las que empatan. En una
+   * cuadrícula hay muchas formas de llegar con la misma distancia (doblar
+   * antes o después), así cada hormiga camina por calles distintas sin que
+   * cambie la longitud que ve el algoritmo.
+   */
+  randomPathSegments(from: number, to: number, rng: () => number): number[] {
+    if (from === to) return [];
+    const dist = this.tree(to).dist;
+    const out: number[] = [];
+    let cur = from;
+    let guard = this.nodeCount;
+    const options: number[] = [];
+    while (cur !== to && guard-- > 0) {
+      options.length = 0;
+      for (let e = this.head[cur]; e !== -1; e = this.next[e]) {
+        const seg = this.edgeSeg[e];
+        const len = this.map.segments[seg].length;
+        if (Math.abs(dist[this.edgeTo[e]] + len - dist[cur]) < 1e-9) options.push(e);
+      }
+      if (options.length === 0) return this.pathSegments(from, to);
+      const e = options[Math.floor(rng() * options.length)];
+      out.push(this.edgeSeg[e]);
+      cur = this.edgeTo[e];
+    }
+    return out;
+  }
+
   /** Esquina más cercana a un punto (para colocar destinos con un clic). */
   nearestNode(x: number, y: number): number {
     let best = 0;

@@ -335,8 +335,14 @@ export class TspSimulation {
   private planLeg(ant: LiveAnt): void {
     const fromNode = this.stopNodes[ant.from];
     const toNode = this.stopNodes[ant.to];
-    ant.route = this.network.path(fromNode, toNode);
-    ant.routeSegs = this.network.pathSegments(fromNode, toNode);
+    // cada hormiga toma una de las rutas más cortas al azar → se dispersan por las calles
+    ant.routeSegs = this.network.randomPathSegments(fromNode, toNode, this.deps.rng);
+    ant.route = [fromNode];
+    for (const sIdx of ant.routeSegs) {
+      const seg = this.network.map.segments[sIdx];
+      const last = ant.route[ant.route.length - 1];
+      ant.route.push(seg.a === last ? seg.b : seg.a);
+    }
     ant.marked = 0;
     ant.cumulative = [0];
     for (let i = 1; i < ant.route.length; i++) {
