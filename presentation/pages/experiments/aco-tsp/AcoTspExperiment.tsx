@@ -147,9 +147,9 @@ export function AcoTspExperiment() {
       <h1 className="mt-3 text-4xl font-bold tracking-tight text-[#FAFAF9] md:text-5xl">{t.title}</h1>
       <p className="mt-4 max-w-3xl text-lg text-[#9B9BA1]">{t.intro}</p>
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[1fr_320px]">
         {/* vista */}
-        <section className="flex flex-col overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
+        <section className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.08] px-4 py-3">
             <div className="internal-mono flex overflow-hidden rounded-full border border-white/10 text-xs">
               {(["2d", "3d"] as const).map((m) => (
@@ -178,7 +178,7 @@ export function AcoTspExperiment() {
               </Btn>
             </div>
           </div>
-          <div className="relative aspect-square w-full sm:aspect-[4/3] lg:aspect-auto lg:min-h-[560px] lg:flex-1">
+          <div className="relative aspect-square w-full sm:aspect-[4/3]">
             <Renderer snapshot={snapshot} onAddStop={sim.addStop} showBestTour={showBest} placeName={nameOf} />
           </div>
           <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#6b6b70]">{t.hint}</p>
