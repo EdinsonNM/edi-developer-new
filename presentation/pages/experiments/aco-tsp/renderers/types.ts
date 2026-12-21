@@ -35,17 +35,17 @@ export function streetAlpha(heat: number, fresh: number): number {
 }
 
 /**
- * Gama térmica de la feromona (tipo "inferno"): violeta tenue → magenta →
- * naranja → amarillo → blanco caliente. Hace visible cuánto se ha reforzado
- * cada calle, no solo si fue pisada.
+ * Gama "llama de fuego" para la feromona: brasa roja oscura → rojo → naranja
+ * → amarillo → blanco incandescente. Cuanto más reforzada la calle, más
+ * caliente se ve.
  */
 const HEAT_STOPS: [number, number, number, number][] = [
-  [0.0, 76, 29, 149],
-  [0.25, 192, 38, 211],
-  [0.5, 244, 63, 94],
-  [0.72, 249, 115, 22],
-  [0.88, 250, 204, 21],
-  [1.0, 255, 251, 214],
+  [0.0, 90, 10, 4],
+  [0.22, 185, 28, 12],
+  [0.45, 239, 68, 20],
+  [0.65, 249, 140, 22],
+  [0.83, 253, 214, 60],
+  [1.0, 255, 250, 225],
 ];
 
 export function pheromoneRgb(t: number): [number, number, number] {

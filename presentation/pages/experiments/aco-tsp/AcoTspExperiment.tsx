@@ -154,7 +154,7 @@ export function AcoTspExperiment() {
         <AcoArticle es={es} part="legend" />
       </div>
 
-      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
           {/* vista */}
           <section className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
@@ -192,30 +192,11 @@ export function AcoTspExperiment() {
             <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#6b6b70]">{t.hint}</p>
           </section>
 
-        <div className="mt-12">
-            <AcoArticle es={es} part="details" />
-          </div>
-
-        <div className="mt-14 max-w-3xl">
-          <section>
-            <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.archTitle}</h2>
-            <p className="mt-4 text-[#9B9BA1]">{t.arch}</p>
-            <pre className="internal-mono mt-4 overflow-x-auto rounded-xl border border-white/[.08] bg-black/40 p-4 text-xs leading-relaxed text-[#9B9BA1]">
-  {`domain/aco-tsp/        ← colonia, hormigas, red de calles
-  application/aco-tsp/   ← caso de uso TspSimulation
-  infra/aco-tsp/         ← generador de ciudad (cuadras)
-  presentation/…/aco-tsp/
-    use-tsp-simulation   ← controlador React
-    renderers/
-      Canvas2DRenderer   ← vista 2D
-      Three3DRenderer    ← vista 3D`}
-            </pre>
-          </section>
-        </div>
         </div>
 
         {/* panel */}
-        <aside className="space-y-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1">
+        <aside className="relative">
+          <div className="space-y-5 lg:absolute lg:inset-0 lg:overflow-y-auto lg:pr-1">
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-white/[.08] bg-white/[.03] p-3">
               <p className="text-xs text-[#6b6b70]">{t.iteration}</p>
@@ -305,8 +286,30 @@ export function AcoTspExperiment() {
               {t.showBest}
             </label>
           </div>
+          </div>
         </aside>
       </div>
+
+        <div className="mt-12">
+            <AcoArticle es={es} part="details" />
+          </div>
+
+        <div className="mt-14 max-w-3xl">
+          <section>
+            <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.archTitle}</h2>
+            <p className="mt-4 text-[#9B9BA1]">{t.arch}</p>
+            <pre className="internal-mono mt-4 overflow-x-auto rounded-xl border border-white/[.08] bg-black/40 p-4 text-xs leading-relaxed text-[#9B9BA1]">
+  {`domain/aco-tsp/        ← colonia, hormigas, red de calles
+  application/aco-tsp/   ← caso de uso TspSimulation
+  infra/aco-tsp/         ← generador de ciudad (cuadras)
+  presentation/…/aco-tsp/
+    use-tsp-simulation   ← controlador React
+    renderers/
+      Canvas2DRenderer   ← vista 2D
+      Three3DRenderer    ← vista 3D`}
+            </pre>
+          </section>
+        </div>
     </main>
   );
 }
