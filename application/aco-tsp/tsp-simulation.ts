@@ -1,55 +1,67 @@
 import {
   AntColony,
   DEFAULT_PARAMS,
+  StreetNetwork,
   type AcoParams,
   type AntWalker,
   type City,
-  type CityGenerator,
+  type CityMapGenerator,
   type RandomSource,
 } from "@/domain/aco-tsp";
-import type { AntView, PheromoneEdge, SimulationMode, SimulationSnapshot } from "./simulation-snapshot";
-
-export type ScenarioKind = "uniform" | "clustered";
+import type { AntView, SimulationMode, SimulationSnapshot } from "./simulation-snapshot";
 
 export interface TspSimulationDeps {
   rng: RandomSource;
-  generators: Record<ScenarioKind, CityGenerator>;
+  mapGenerator: CityMapGenerator;
 }
 
 const HISTORY_LIMIT = 400;
+/** Índice del hotel (de donde salen y a donde vuelven las hormigas). */
+const HOTEL = 0;
 
-/** Estado de movimiento de una hormiga en el modo en vivo. */
+/** Estado de una hormiga caminando por las calles. */
 interface LiveAnt {
   walker: AntWalker;
+  /** Lugares (índices de parada) del tramo actual. */
   from: number;
   to: number;
-  /** Progreso sobre el tramo actual (0..1). */
-  progress: number;
+  /** Esquinas del tramo actual y distancia acumulada en cada una. */
+  route: number[];
+  cumulative: number[];
+  /** Distancia recorrida en el tramo actual. */
+  traveled: number;
   returning: boolean;
   finished: boolean;
 }
 
 /**
- * Caso de uso: resolver el TSP con una colonia de hormigas.
+ * Caso de uso: un turista quiere visitar varios lugares de una ciudad
+ * saliendo y volviendo a su hotel, por las calles. Lo resuelve una colonia
+ * de hormigas.
  *
- * - Modo "fast": ejecuta iteraciones completas (para converger rápido).
- * - Modo "live": cada hormiga sale del nido y avanza en tiempo real, ciudad
- *   a ciudad, eligiendo según feromona y distancia. Cuando todas vuelven se
- *   cierra la iteración (evaporación + depósito) y salen de nuevo.
+ * - "fast": iteraciones completas (converge rápido).
+ * - "live": cada hormiga sale del hotel y camina por las calles en tiempo
+ *   real, doblando en las esquinas. Cuando todas vuelven se cierra la
+ *   iteración (evaporación + depósito) y sale la siguiente tanda.
  *
- * Orquesta el dominio y expone instantáneas; no sabe nada de React ni de
- * cómo se dibuja.
+ * No sabe nada de React ni de cómo se dibuja.
  */
 export class TspSimulation {
-  private cities: City[] = [];
+  private network: StreetNetwork;
+  private stopNodes: number[] = [];
+  private stops: City[] = [];
   private params: AcoParams = { ...DEFAULT_PARAMS };
   private colony: AntColony | null = null;
   private version = 0;
   private mode: SimulationMode = "live";
-  private nest = 0;
   private live: LiveAnt[] = [];
+  private segCache = new Map<number, number[]>();
+  private heat: Float32Array;
 
-  constructor(private readonly deps: TspSimulationDeps) {}
+  constructor(private readonly deps: TspSimulationDeps) {
+    this.network = new StreetNetwork(deps.mapGenerator.generate());
+    this.heat = new Float32Array(this.network.map.segments.length);
+  }
 
   getParams(): AcoParams {
     return { ...this.params };
@@ -66,28 +78,38 @@ export class TspSimulation {
     this.version++;
   }
 
-  generate(count: number, kind: ScenarioKind = "uniform"): void {
-    this.cities = this.deps.generators[kind].generate(count);
-    this.nest = this.closestToCenter();
-    this.resetColony();
+  /** Nueva ciudad con `count` lugares al azar (el primero es el hotel). */
+  newCity(count: number): void {
+    this.network = new StreetNetwork(this.deps.mapGenerator.generate());
+    this.heat = new Float32Array(this.network.map.segments.length);
+    this.randomStops(count);
   }
 
-  addCity(city: City): void {
-    this.cities = [...this.cities, city];
-    if (this.cities.length === 1) this.nest = 0;
-    this.resetColony();
+  /** Mismos calles, otros lugares. */
+  randomStops(count: number): void {
+    const n = this.network.nodeCount;
+    const hotel = this.network.nearestNode(0.5, 0.5);
+    const chosen = new Set<number>([hotel]);
+    const target = Math.min(count, n);
+    while (chosen.size < target) chosen.add(Math.floor(this.deps.rng() * n));
+    this.setStops([...chosen]);
+  }
+
+  /** Añade un lugar en la esquina más cercana al punto. */
+  addStopAt(city: City): void {
+    const node = this.network.nearestNode(city.x, city.y);
+    if (this.stopNodes.includes(node)) return;
+    this.setStops([...this.stopNodes, node]);
   }
 
   clear(): void {
-    this.cities = [];
-    this.nest = 0;
-    this.resetColony();
+    this.setStops(this.stopNodes.slice(0, 1));
   }
 
   updateParams(patch: Partial<AcoParams>): void {
     this.params = { ...this.params, ...patch };
-    // α, β, q0, hormigas y 2-opt se cambian en caliente; los que afectan a la
-    // estructura (candidatos, ρ) reinician la colonia.
+    // α, β, q0, hormigas y 2-opt se cambian en caliente; los estructurales
+    // (candidatos, ρ) reinician la colonia.
     if (this.colony && patch.candidates === undefined && patch.rho === undefined) {
       this.colony.params = { ...this.params };
     } else {
@@ -96,7 +118,11 @@ export class TspSimulation {
   }
 
   resetColony(): void {
-    this.colony = this.cities.length >= 3 ? new AntColony(this.cities, this.params, this.deps.rng) : null;
+    const nodes = this.stopNodes;
+    this.colony =
+      nodes.length >= 3
+        ? new AntColony(this.stops, this.params, this.deps.rng, (i, j) => this.network.distance(nodes[i], nodes[j]))
+        : null;
     this.live = [];
     if (this.mode === "live") this.releaseAnts();
     this.version++;
@@ -106,7 +132,7 @@ export class TspSimulation {
     return this.colony !== null;
   }
 
-  /** Modo rápido: ejecuta `iterations` iteraciones completas. */
+  /** Modo rápido: `iterations` iteraciones completas. */
   step(iterations = 1): void {
     if (!this.colony) return;
     for (let i = 0; i < iterations; i++) this.colony.step();
@@ -115,28 +141,24 @@ export class TspSimulation {
     this.version++;
   }
 
-  /**
-   * Modo en vivo: avanza el reloj `dt` segundos. `speed` es la distancia
-   * (en unidades del mapa 0..1) que recorre cada hormiga por segundo.
-   */
+  /** Modo en vivo: avanza `dt` segundos; `speed` = distancia por segundo. */
   tick(dt: number, speed: number): void {
     const colony = this.colony;
     if (!colony) return;
     if (this.live.length === 0) this.releaseAnts();
 
     for (const ant of this.live) {
-      if (ant.finished) continue;
-      let budget = speed * dt; // distancia disponible en este frame
+      let budget = speed * dt;
       while (budget > 0 && !ant.finished) {
-        const seg = colony.distance(ant.from, ant.to) || 1e-6;
-        const remaining = (1 - ant.progress) * seg;
+        const legLen = ant.cumulative[ant.cumulative.length - 1];
+        const remaining = legLen - ant.traveled;
         if (budget < remaining) {
-          ant.progress += budget / seg;
+          ant.traveled += budget;
           budget = 0;
-          break;
+        } else {
+          budget -= remaining;
+          this.arrive(ant, colony);
         }
-        budget -= remaining;
-        this.arrive(ant, colony);
       }
     }
 
@@ -149,46 +171,81 @@ export class TspSimulation {
 
   snapshot(): SimulationSnapshot {
     const c = this.colony;
-    const pheromones: PheromoneEdge[] = [];
     const max = c?.maxPheromone || 1;
+
+    // feromona de cada par de lugares → se proyecta sobre los tramos de calle
+    this.heat.fill(0);
     if (c) {
-      c.forEachEdge(({ a, b, tau }) => pheromones.push({ a, b, intensity: Math.min(1, tau / max) }));
+      c.forEachEdge(({ a, b, tau }) => {
+        const v = Math.min(1, tau / max);
+        for (const s of this.legSegments(a, b)) if (v > this.heat[s]) this.heat[s] = v;
+      });
     }
+
     const ants: AntView[] = [];
     if (c && this.mode === "live") {
       for (const ant of this.live) {
         if (ant.finished) continue;
-        const a = this.cities[ant.from];
-        const b = this.cities[ant.to];
+        const pos = this.positionOn(ant);
         ants.push({
-          x: a.x + (b.x - a.x) * ant.progress,
-          y: a.y + (b.y - a.y) * ant.progress,
-          angle: Math.atan2(b.y - a.y, b.x - a.x),
+          ...pos,
           trail: Math.min(1, c.pheromone(ant.from, ant.to) / max),
-          path: Array.from(ant.walker.tour.subarray(0, ant.walker.steps)),
           returning: ant.returning,
         });
       }
     }
+
+    const bestOrder = c?.bestTour ? this.rotateToHotel(Array.from(c.bestTour)) : [];
+    const bestRoute: number[] = [];
+    for (let i = 0; i < bestOrder.length; i++) {
+      const a = this.stopNodes[bestOrder[i]];
+      const b = this.stopNodes[bestOrder[(i + 1) % bestOrder.length]];
+      const leg = this.network.path(a, b);
+      bestRoute.push(...(i === 0 ? leg : leg.slice(1)));
+    }
+
     return {
       version: this.version,
-      cities: this.cities,
-      bestTour: c?.bestTour ? Array.from(c.bestTour) : [],
-      pheromones,
+      map: this.network.map,
+      stops: this.stops,
+      stopNodes: this.stopNodes,
+      streetHeat: this.heat,
+      bestRoute,
+      bestOrder,
+      ants,
       iteration: c?.iteration ?? 0,
       bestLength: c && Number.isFinite(c.bestLength) ? c.bestLength : 0,
       history: c ? c.history.slice(-HISTORY_LIMIT) : [],
       storedEdges: c?.storedEdges ?? 0,
-      matrixCells: this.cities.length * this.cities.length,
+      matrixCells: this.stops.length * this.stops.length,
       mode: this.mode,
-      nest: this.nest,
-      ants,
     };
   }
 
   // ───────────────────────────── internos ─────────────────────────────
 
-  /** Todas las hormigas salen del nido y eligen su primer destino. */
+  private setStops(nodes: number[]): void {
+    this.stopNodes = nodes;
+    this.stops = nodes.map((n) => this.network.map.nodes[n]);
+    this.segCache.clear();
+    this.resetColony();
+  }
+
+  private legSegments(i: number, j: number): number[] {
+    const key = i < j ? i * 100003 + j : j * 100003 + i;
+    let segs = this.segCache.get(key);
+    if (!segs) {
+      segs = this.network.pathSegments(this.stopNodes[i], this.stopNodes[j]);
+      this.segCache.set(key, segs);
+    }
+    return segs;
+  }
+
+  private rotateToHotel(order: number[]): number[] {
+    const k = order.indexOf(HOTEL);
+    return k <= 0 ? order : [...order.slice(k), ...order.slice(0, k)];
+  }
+
   private releaseAnts(): void {
     const colony = this.colony;
     if (!colony) {
@@ -196,42 +253,67 @@ export class TspSimulation {
       return;
     }
     this.live = Array.from({ length: this.params.ants }, () => {
-      const walker = colony.spawnAnt(this.nest);
+      const walker = colony.spawnAnt(HOTEL);
       const to = colony.chooseNext(walker);
       walker.moveTo(to);
-      return { walker, from: this.nest, to, progress: 0, returning: false, finished: false };
+      const ant: LiveAnt = {
+        walker,
+        from: HOTEL,
+        to,
+        route: [],
+        cumulative: [],
+        traveled: 0,
+        returning: false,
+        finished: false,
+      };
+      this.planLeg(ant);
+      return ant;
     });
   }
 
-  /** La hormiga llega a `to`: decide el siguiente tramo o vuelve al nido. */
+  /** Calcula las esquinas del tramo from → to por la red de calles. */
+  private planLeg(ant: LiveAnt): void {
+    ant.route = this.network.path(this.stopNodes[ant.from], this.stopNodes[ant.to]);
+    ant.cumulative = [0];
+    for (let i = 1; i < ant.route.length; i++) {
+      const p = this.network.map.nodes[ant.route[i - 1]];
+      const q = this.network.map.nodes[ant.route[i]];
+      ant.cumulative.push(ant.cumulative[i - 1] + Math.hypot(p.x - q.x, p.y - q.y));
+    }
+    if (ant.cumulative.length === 1) ant.cumulative.push(1e-6);
+    ant.traveled = 0;
+  }
+
   private arrive(ant: LiveAnt, colony: AntColony): void {
     if (ant.returning) {
       ant.finished = true;
-      ant.progress = 1;
       return;
     }
     ant.from = ant.to;
-    ant.progress = 0;
     if (ant.walker.done) {
       ant.returning = true;
-      ant.to = ant.walker.start;
-      return;
+      ant.to = HOTEL;
+    } else {
+      const next = colony.chooseNext(ant.walker);
+      ant.walker.moveTo(next);
+      ant.to = next;
     }
-    const next = colony.chooseNext(ant.walker);
-    ant.walker.moveTo(next);
-    ant.to = next;
+    this.planLeg(ant);
   }
 
-  private closestToCenter(): number {
-    let best = 0;
-    let bestD = Infinity;
-    this.cities.forEach((c, i) => {
-      const d = (c.x - 0.5) ** 2 + (c.y - 0.5) ** 2;
-      if (d < bestD) {
-        bestD = d;
-        best = i;
-      }
-    });
-    return best;
+  private positionOn(ant: LiveAnt): { x: number; y: number; angle: number } {
+    const { route, cumulative, traveled } = ant;
+    const nodes = this.network.map.nodes;
+    if (route.length < 2) {
+      const p = nodes[route[0] ?? 0];
+      return { x: p.x, y: p.y, angle: 0 };
+    }
+    let i = 1;
+    while (i < cumulative.length - 1 && cumulative[i] < traveled) i++;
+    const a = nodes[route[i - 1]];
+    const b = nodes[route[i]];
+    const segLen = cumulative[i] - cumulative[i - 1] || 1e-9;
+    const k = Math.min(1, Math.max(0, (traveled - cumulative[i - 1]) / segLen));
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, angle: Math.atan2(b.y - a.y, b.x - a.x) };
   }
 }

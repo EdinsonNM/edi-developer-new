@@ -21,7 +21,7 @@
  */
 
 import { AntWalker } from "./ant-walker";
-import { DEFAULT_PARAMS, type AcoParams, type City, type RandomSource } from "./entities";
+import { DEFAULT_PARAMS, type AcoParams, type City, type DistanceMetric, type RandomSource } from "./entities";
 
 /** Nodo de la lista enlazada de feromonas de una ciudad. */
 class EdgeNode {
@@ -81,8 +81,20 @@ export class AntColony {
 
   private rng: RandomSource;
 
-  constructor(cities: City[], params: Partial<AcoParams> = {}, rng: RandomSource = Math.random) {
+  private metric: DistanceMetric | null;
+
+  /**
+   * @param metric distancia entre ciudades i, j. Por defecto euclidiana; en
+   *   la ciudad simulada es la distancia por calles.
+   */
+  constructor(
+    cities: City[],
+    params: Partial<AcoParams> = {},
+    rng: RandomSource = Math.random,
+    metric: DistanceMetric | null = null
+  ) {
     this.cities = cities;
+    this.metric = metric;
     this.n = cities.length;
     this.params = { ...DEFAULT_PARAMS, ...params };
     this.rng = rng;
@@ -94,8 +106,9 @@ export class AntColony {
     this.tauMin = this.tauMax / (2 * Math.max(this.n, 2));
   }
 
-  /** Distancia euclidiana calculada al vuelo (sin matriz). */
+  /** Distancia calculada al vuelo (sin matriz). */
   distance(i: number, j: number): number {
+    if (this.metric) return this.metric(i, j);
     const a = this.cities[i];
     const b = this.cities[j];
     return Math.hypot(a.x - b.x, a.y - b.y);

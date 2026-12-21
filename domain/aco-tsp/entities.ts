@@ -45,7 +45,5 @@ export const DEFAULT_PARAMS: AcoParams = {
   localSearch: true,
 };
 
-/** Puerto: genera ciudades para un escenario. */
-export interface CityGenerator {
-  generate(count: number): City[];
-}
+/** Distancia entre las ciudades i y j (euclidiana, por calles, etc.). */
+export type DistanceMetric = (i: number, j: number) => number;

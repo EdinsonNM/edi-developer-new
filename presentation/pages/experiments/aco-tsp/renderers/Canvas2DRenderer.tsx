@@ -1,19 +1,117 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { trailAlpha, type TspRendererProps } from "./types";
-import { renderCityMap } from "./city-map-2d";
+import type { SimulationSnapshot } from "@/application/aco-tsp";
+import type { CityMap } from "@/domain/aco-tsp";
+import { hash01 } from "./city-scenery";
+import { antRgb, trailAlpha, type TspRendererProps } from "./types";
 
-const PAD = 16;
+const PAD = 14;
 
-/** Renderer 2D sobre <canvas>. Solo dibuja la instantánea que recibe. */
-export function Canvas2DRenderer({ snapshot, onAddCity, showAntPaths, showBestTour }: TspRendererProps) {
+interface View {
+  ox: number;
+  oy: number;
+  size: number;
+}
+
+/** Dibuja manzanas, parques y calles (estático, se cachea). */
+function renderStreets(map: CityMap, w: number, h: number, dpr: number, v: View): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * dpr);
+  c.height = Math.round(h * dpr);
+  const ctx = c.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const X = (x: number) => v.ox + x * v.size;
+  const Y = (y: number) => v.oy + y * v.size;
+  const road = Math.max(5, v.size * 0.016);
+
+  ctx.fillStyle = "#121317";
+  ctx.fillRect(0, 0, w, h);
+  // vereda/peatonal del área urbana (las calles se pintan encima)
+  ctx.fillStyle = "#3a3c44";
+  ctx.fillRect(X(0), Y(0), v.size, v.size);
+
+  for (const b of map.blocks) {
+    const x0 = X(b.x0) + road / 2;
+    const y0 = Y(b.y0) + road / 2;
+    const bw = X(b.x1) - X(b.x0) - road;
+    const bh = Y(b.y1) - Y(b.y0) - road;
+    // vereda
+    ctx.fillStyle = "#3a3c44";
+    ctx.fillRect(x0, y0, bw, bh);
+    const inset = 2.5;
+    if (b.kind === "park") {
+      ctx.fillStyle = "#1f3a26";
+      ctx.fillRect(x0 + inset, y0 + inset, bw - 2 * inset, bh - 2 * inset);
+      ctx.fillStyle = "#2b5235";
+      for (let k = 0; k < 7; k++) {
+        ctx.beginPath();
+        ctx.arc(
+          x0 + inset + hash01(b.seed, k) * (bw - 2 * inset),
+          y0 + inset + hash01(b.seed, k + 20) * (bh - 2 * inset),
+          Math.min(bw, bh) * 0.07,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      continue;
+    }
+    // edificios (lotes)
+    const cols = bw > bh * 1.4 ? 3 : 2;
+    const rows = bh > bw * 1.4 ? 3 : 2;
+    const lw = (bw - 2 * inset) / cols;
+    const lh = (bh - 2 * inset) / rows;
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < rows; j++) {
+        const s = 48 + Math.floor(hash01(b.seed, i * 7 + j) * 22);
+        ctx.fillStyle = `rgb(${s}, ${s + 2}, ${s + 9})`;
+        ctx.fillRect(x0 + inset + i * lw + 1, y0 + inset + j * lh + 1, lw - 2, lh - 2);
+      }
+    }
+  }
+
+  // calles (donde se quitó un tramo queda paso peatonal)
+  ctx.lineCap = "square";
+  for (const s of map.segments) {
+    const a = map.nodes[s.a];
+    const b = map.nodes[s.b];
+    ctx.strokeStyle = s.avenue ? "#30333b" : "#2a2c33";
+    ctx.lineWidth = s.avenue ? road * 1.5 : road;
+    ctx.beginPath();
+    ctx.moveTo(X(a.x), Y(a.y));
+    ctx.lineTo(X(b.x), Y(b.y));
+    ctx.stroke();
+  }
+  // líneas centrales
+  ctx.setLineDash([4, 5]);
+  ctx.lineWidth = 1;
+  for (const s of map.segments) {
+    const a = map.nodes[s.a];
+    const b = map.nodes[s.b];
+    ctx.strokeStyle = s.avenue ? "rgba(250, 204, 21, 0.35)" : "rgba(255, 255, 255, 0.07)";
+    ctx.beginPath();
+    ctx.moveTo(X(a.x), Y(a.y));
+    ctx.lineTo(X(b.x), Y(b.y));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  return c;
+}
+
+function computeView(w: number, h: number): View {
+  const size = Math.min(w, h) - 2 * PAD;
+  return { size, ox: (w - size) / 2, oy: (h - size) / 2 };
+}
+
+/** Renderer 2D: mapa de ciudad visto desde arriba. */
+export function Canvas2DRenderer({ snapshot, onAddStop, showBestTour, placeName }: TspRendererProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const propsRef = useRef({ snapshot, showAntPaths, showBestTour });
+  const propsRef = useRef({ snapshot, showBestTour, placeName });
 
   useEffect(() => {
-    propsRef.current = { snapshot, showAntPaths, showBestTour };
-  }, [snapshot, showAntPaths, showBestTour]);
+    propsRef.current = { snapshot, showBestTour, placeName };
+  }, [snapshot, showBestTour, placeName]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -21,8 +119,9 @@ export function Canvas2DRenderer({ snapshot, onAddCity, showAntPaths, showBestTo
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     let raf = 0;
-    let map: HTMLCanvasElement | null = null;
-    let mapKey = "";
+    let base: HTMLCanvasElement | null = null;
+    let baseKey = "";
+    let baseMap: SimulationSnapshot["map"] | null = null;
 
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -33,118 +132,98 @@ export function Canvas2DRenderer({ snapshot, onAddCity, showAntPaths, showBestTo
         canvas.height = Math.round(h * dpr);
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      const key = `${w}x${h}@${dpr}`;
-      if (key !== mapKey) {
-        map = renderCityMap(w, h, dpr);
-        mapKey = key;
-      }
-      if (map) ctx.drawImage(map, 0, 0, w, h);
+      const { snapshot: snap, showBestTour: best, placeName: name } = propsRef.current;
+      const { map } = snap;
+      const v = computeView(w, h);
+      const X = (x: number) => v.ox + x * v.size;
+      const Y = (y: number) => v.oy + y * v.size;
 
-      const { snapshot: snap, showAntPaths: paths, showBestTour: best } = propsRef.current;
-      const { cities, pheromones, bestTour, ants, nest } = snap;
-      const sx = (x: number) => PAD + x * (w - 2 * PAD);
-      const sy = (y: number) => PAD + y * (h - 2 * PAD);
+      const key = `${w}x${h}@${dpr}`;
+      if (key !== baseKey || map !== baseMap) {
+        base = renderStreets(map, w, h, dpr, v);
+        baseKey = key;
+        baseMap = map;
+      }
+      ctx.clearRect(0, 0, w, h);
+      if (base) ctx.drawImage(base, 0, 0, w, h);
+
+      const road = Math.max(5, v.size * 0.016);
       ctx.lineCap = "round";
 
-      // rastros de feromona: se desvanecen a medida que se evaporan
-      for (const e of pheromones) {
-        const alpha = trailAlpha(e.intensity);
-        if (alpha < 0.02) continue;
-        const a = cities[e.a];
-        const b = cities[e.b];
-        if (!a || !b) continue;
-        ctx.strokeStyle = `rgba(251, 191, 36, ${alpha * 0.85})`;
-        ctx.lineWidth = 0.6 + alpha * 4;
+      // feromona sobre las calles: se apaga al evaporarse
+      map.segments.forEach((s, i) => {
+        const alpha = trailAlpha(snap.streetHeat[i] ?? 0);
+        if (alpha < 0.02) return;
+        const a = map.nodes[s.a];
+        const b = map.nodes[s.b];
+        ctx.strokeStyle = `rgba(251, 191, 36, ${0.15 + alpha * 0.7})`;
+        ctx.lineWidth = road * (0.25 + alpha * 0.55);
         ctx.beginPath();
-        ctx.moveTo(sx(a.x), sy(a.y));
-        ctx.lineTo(sx(b.x), sy(b.y));
+        ctx.moveTo(X(a.x), Y(a.y));
+        ctx.lineTo(X(b.x), Y(b.y));
         ctx.stroke();
-      }
+      });
 
-      // mejor ruta (opcional)
-      if (best && bestTour.length > 1) {
-        ctx.strokeStyle = "rgba(52, 211, 153, 0.7)";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([5, 5]);
+      // mejor ruta por las calles
+      if (best && snap.bestRoute.length > 1) {
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.95)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
         ctx.beginPath();
-        bestTour.forEach((ci, i) => {
-          const c = cities[ci];
-          if (i === 0) ctx.moveTo(sx(c.x), sy(c.y));
-          else ctx.lineTo(sx(c.x), sy(c.y));
+        snap.bestRoute.forEach((n, i) => {
+          const p = map.nodes[n];
+          if (i === 0) ctx.moveTo(X(p.x), Y(p.y));
+          else ctx.lineTo(X(p.x), Y(p.y));
         });
-        ctx.closePath();
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      // camino de cada hormiga en esta vuelta
-      if (paths) {
-        ctx.lineWidth = 1;
-        for (const ant of ants) {
-          if (ant.path.length < 1) continue;
-          ctx.strokeStyle = "rgba(196, 215, 255, 0.12)";
-          ctx.beginPath();
-          ant.path.forEach((ci, i) => {
-            const c = cities[ci];
-            if (i === 0) ctx.moveTo(sx(c.x), sy(c.y));
-            else ctx.lineTo(sx(c.x), sy(c.y));
-          });
-          ctx.lineTo(sx(ant.x), sy(ant.y));
-          ctx.stroke();
-        }
-      }
-
-      // destinos: edificios con marcador
-      cities.forEach((c, i) => {
-        const x = sx(c.x);
-        const y = sy(c.y);
-        if (i === nest) {
-          ctx.fillStyle = "rgba(251, 146, 60, 0.25)";
-          ctx.beginPath();
-          ctx.arc(x, y, 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = "#fb923c";
-          ctx.beginPath();
-          ctx.arc(x, y, 7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = "#0A0A0B";
-          ctx.font = "bold 9px sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText("N", x, y + 0.5);
-          return;
-        }
-        ctx.fillStyle = "#9bb8ff";
-        ctx.fillRect(x - 4.5, y - 4.5, 9, 9);
-        ctx.fillStyle = "#0f1115";
-        ctx.fillRect(x - 2.5, y - 2.5, 2, 2);
-        ctx.fillRect(x + 0.5, y - 2.5, 2, 2);
-        ctx.fillRect(x - 2.5, y + 0.5, 2, 2);
-        ctx.fillRect(x + 0.5, y + 0.5, 2, 2);
-      });
-
-      // hormigas: rojo = explorando, ámbar = siguiendo un rastro fuerte
-      for (const ant of ants) {
-        const x = sx(ant.x);
-        const y = sy(ant.y);
-        const t = ant.trail;
-        const r = 248;
-        const g = Math.round(113 + (191 - 113) * t);
-        const b = Math.round(113 + (36 - 113) * t);
+      // hormigas (caminan por las calles)
+      for (const ant of snap.ants) {
+        const [r, g, b] = antRgb(ant.trail);
         ctx.save();
-        ctx.translate(x, y);
+        ctx.translate(X(ant.x), Y(ant.y));
         ctx.rotate(ant.angle);
-        ctx.scale(1.6, 1.6);
+        ctx.scale(1.5, 1.5);
         ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-        // cuerpo: abdomen, tórax y cabeza
-        for (const [ox, rad] of [[-3.2, 2.4], [0, 1.6], [2.6, 1.5]] as const) {
+        for (const [ox, rad] of [[-3.2, 2.3], [0, 1.5], [2.6, 1.5]] as const) {
           ctx.beginPath();
           ctx.arc(ox, 0, rad, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
       }
+
+      // lugares: marcadores con nombre y orden de visita
+      const order = new Map<number, number>();
+      snap.bestOrder.forEach((stop, k) => order.set(stop, k));
+      ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      snap.stops.forEach((p, i) => {
+        const x = X(p.x);
+        const y = Y(p.y);
+        const hotel = i === 0;
+        // pin
+        ctx.fillStyle = hotel ? "#fb923c" : "#60a5fa";
+        ctx.beginPath();
+        ctx.arc(x, y - 13, 9, Math.PI, 0);
+        ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#0A0A0B";
+        ctx.textAlign = "center";
+        const label = hotel ? "H" : order.has(i) ? String(order.get(i)) : "•";
+        ctx.fillText(label, x, y - 13);
+        // nombre
+        const text = name(i);
+        const tw = ctx.measureText(text).width;
+        ctx.fillStyle = "rgba(10, 10, 11, 0.75)";
+        ctx.fillRect(x + 10, y - 21, tw + 8, 16);
+        ctx.fillStyle = hotel ? "#fdba74" : "#dbeafe";
+        ctx.textAlign = "left";
+        ctx.fillText(text, x + 14, y - 13);
+      });
 
       raf = requestAnimationFrame(draw);
     };
@@ -154,9 +233,10 @@ export function Canvas2DRenderer({ snapshot, onAddCity, showAntPaths, showBestTo
 
   const handleClick = (ev: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = ev.currentTarget.getBoundingClientRect();
-    const x = (ev.clientX - rect.left - PAD) / (rect.width - 2 * PAD);
-    const y = (ev.clientY - rect.top - PAD) / (rect.height - 2 * PAD);
-    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) onAddCity({ x, y });
+    const v = computeView(rect.width, rect.height);
+    const x = (ev.clientX - rect.left - v.ox) / v.size;
+    const y = (ev.clientY - rect.top - v.oy) / v.size;
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) onAddStop({ x, y });
   };
 
   return (
@@ -164,7 +244,7 @@ export function Canvas2DRenderer({ snapshot, onAddCity, showAntPaths, showBestTo
       ref={canvasRef}
       onClick={handleClick}
       className="h-full w-full cursor-crosshair"
-      aria-label="Mapa 2D de ciudades: haz clic para añadir una ciudad"
+      aria-label="Mapa 2D de la ciudad: haz clic en una esquina para añadir un lugar"
     />
   );
 }

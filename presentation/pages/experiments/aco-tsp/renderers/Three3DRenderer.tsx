@@ -4,345 +4,415 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { SimulationSnapshot } from "@/application/aco-tsp";
-import { trailAlpha, type TspRendererProps } from "./types";
-import { createSkyline, createWindowTexture, DESTINATION_COLORS, hash01 } from "./city-scenery";
+import type { CityMap } from "@/domain/aco-tsp";
+import { createWindowTexture, hash01 } from "./city-scenery";
+import { antRgb, trailAlpha, type TspRendererProps } from "./types";
 
-const WORLD = 100; // el cuadrado unitario se mapea a [-50, 50] en X/Z
-const RIBBON_Y = 0.07; // altura de las cintas de feromona sobre el suelo
-const TOUR_Y = 0.6;
+const WORLD = 100; // el mapa 0..1 se extiende a [-50, 50] en X/Z
+const ROAD = 1.7; // ancho de calle
+const AVENUE = 2.6; // ancho de avenida
 const MAX_ANTS = 80;
 
-const toWorld = (v: number) => (v - 0.5) * WORLD;
+const W = (v: number) => (v - 0.5) * WORLD;
+
+/** Crea un sprite con el nombre de un lugar. */
+function makeLabel(text: string, hotel: boolean): THREE.Sprite {
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d")!;
+  const font = "600 34px ui-sans-serif, system-ui, sans-serif";
+  ctx.font = font;
+  const tw = Math.ceil(ctx.measureText(text).width);
+  c.width = tw + 36;
+  c.height = 54;
+  ctx.font = font;
+  ctx.fillStyle = "rgba(10,10,11,0.78)";
+  ctx.beginPath();
+  ctx.roundRect(0, 0, c.width, c.height, 14);
+  ctx.fill();
+  ctx.fillStyle = hotel ? "#fdba74" : "#dbeafe";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 18, c.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const h = 2.2;
+  sprite.scale.set((h * c.width) / c.height, h, 1);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+/** Construye la ciudad estática: calles, manzanas, edificios y parques. */
+function buildCity(map: CityMap, windows: THREE.Texture): { group: THREE.Group; heatMesh: THREE.InstancedMesh } {
+  const group = new THREE.Group();
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const col = new THREE.Color();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+
+  // calles y cruces
+  const roadMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.06, 1),
+    new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.95 }),
+    map.segments.length + map.nodes.length
+  );
+  let k = 0;
+  for (const s of map.segments) {
+    const a = map.nodes[s.a];
+    const b = map.nodes[s.b];
+    const len = Math.hypot(W(b.x) - W(a.x), W(b.y) - W(a.y));
+    const width = s.avenue ? AVENUE : ROAD;
+    q.setFromAxisAngle(yAxis, -Math.atan2(W(b.y) - W(a.y), W(b.x) - W(a.x)));
+    m.compose(new THREE.Vector3((W(a.x) + W(b.x)) / 2, 0.03, (W(a.y) + W(b.y)) / 2), q, new THREE.Vector3(len, 1, width));
+    roadMesh.setMatrixAt(k++, m);
+  }
+  for (const n of map.nodes) {
+    m.compose(new THREE.Vector3(W(n.x), 0.031, W(n.y)), new THREE.Quaternion(), new THREE.Vector3(ROAD, 1, ROAD));
+    roadMesh.setMatrixAt(k++, m);
+  }
+  roadMesh.count = k;
+  group.add(roadMesh);
+
+  // línea central amarilla en avenidas
+  const dashPts: number[] = [];
+  for (const s of map.segments) {
+    if (!s.avenue) continue;
+    const a = map.nodes[s.a];
+    const b = map.nodes[s.b];
+    dashPts.push(W(a.x), 0.08, W(a.y), W(b.x), 0.08, W(b.y));
+  }
+  const dashGeo = new THREE.BufferGeometry();
+  dashGeo.setAttribute("position", new THREE.Float32BufferAttribute(dashPts, 3));
+  const dashes = new THREE.LineSegments(
+    dashGeo,
+    new THREE.LineDashedMaterial({ color: 0xfacc15, dashSize: 1, gapSize: 1, transparent: true, opacity: 0.6 })
+  );
+  dashes.computeLineDistances();
+  group.add(dashes);
+
+  // feromona: una cinta por tramo (color = intensidad; negro = invisible)
+  const heatMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 0.02, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+    Math.max(1, map.segments.length)
+  );
+  map.segments.forEach((s, i) => {
+    const a = map.nodes[s.a];
+    const b = map.nodes[s.b];
+    const len = Math.hypot(W(b.x) - W(a.x), W(b.y) - W(a.y));
+    q.setFromAxisAngle(yAxis, -Math.atan2(W(b.y) - W(a.y), W(b.x) - W(a.x)));
+    m.compose(new THREE.Vector3((W(a.x) + W(b.x)) / 2, 0.09, (W(a.y) + W(b.y)) / 2), q, new THREE.Vector3(len + ROAD * 0.6, 1, ROAD * 0.75));
+    heatMesh.setMatrixAt(i, m);
+    heatMesh.setColorAt(i, col.setRGB(0, 0, 0));
+  });
+  group.add(heatMesh);
+
+  // manzanas: vereda + edificios o parque
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  boxGeo.translate(0, 0.5, 0);
+  const lots: THREE.Matrix4[] = [];
+  const lotColors: THREE.Color[] = [];
+  const sidewalks: THREE.Matrix4[] = [];
+  const parks: THREE.Matrix4[] = [];
+  const trees: THREE.Vector3[] = [];
+  const palette = [0x6b7280, 0x8b7d6b, 0x5b6472, 0x9a8f80, 0x7c6f64, 0x596273, 0xa39e93];
+  for (const b of map.blocks) {
+    const x0 = W(b.x0) + ROAD / 2;
+    const z0 = W(b.y0) + ROAD / 2;
+    const bw = W(b.x1) - W(b.x0) - ROAD;
+    const bd = W(b.y1) - W(b.y0) - ROAD;
+    sidewalks.push(
+      new THREE.Matrix4().compose(new THREE.Vector3(x0 + bw / 2, 0, z0 + bd / 2), new THREE.Quaternion(), new THREE.Vector3(bw, 0.18, bd))
+    );
+    const inset = 0.55;
+    if (b.kind === "park") {
+      parks.push(
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(x0 + bw / 2, 0.18, z0 + bd / 2),
+          new THREE.Quaternion(),
+          new THREE.Vector3(bw - 2 * inset, 0.06, bd - 2 * inset)
+        )
+      );
+      for (let t = 0; t < 9; t++) {
+        trees.push(
+          new THREE.Vector3(
+            x0 + inset + 0.6 + hash01(b.seed, t) * (bw - 2 * inset - 1.2),
+            0.2,
+            z0 + inset + 0.6 + hash01(b.seed, t + 40) * (bd - 2 * inset - 1.2)
+          )
+        );
+      }
+      continue;
+    }
+    const cols = bw > bd * 1.4 ? 3 : 2;
+    const rows = bd > bw * 1.4 ? 3 : 2;
+    const lw = (bw - 2 * inset) / cols;
+    const ld = (bd - 2 * inset) / rows;
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < rows; j++) {
+        const r = hash01(b.seed, i * 5 + j);
+        const tall = hash01(b.seed, 99 + i * 5 + j) > 0.93;
+        const h = tall ? 5 + r * 4 : 1.2 + r * 2.6;
+        lots.push(
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(x0 + inset + (i + 0.5) * lw, 0.18, z0 + inset + (j + 0.5) * ld),
+            new THREE.Quaternion(),
+            new THREE.Vector3(lw * 0.86, h, ld * 0.86)
+          )
+        );
+        lotColors.push(new THREE.Color(palette[Math.floor(hash01(b.seed, 7 + i + j * 3) * palette.length)]));
+      }
+    }
+  }
+  const sidewalkMesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0x55575f, roughness: 0.9 }), Math.max(1, sidewalks.length));
+  sidewalks.forEach((mm, i) => sidewalkMesh.setMatrixAt(i, mm));
+  sidewalkMesh.count = sidewalks.length;
+  group.add(sidewalkMesh);
+
+  const buildingMesh = new THREE.InstancedMesh(
+    boxGeo,
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, emissive: 0xffffff, emissiveMap: windows, emissiveIntensity: 0.35 }),
+    Math.max(1, lots.length)
+  );
+  lots.forEach((mm, i) => {
+    buildingMesh.setMatrixAt(i, mm);
+    buildingMesh.setColorAt(i, lotColors[i]);
+  });
+  buildingMesh.count = lots.length;
+  group.add(buildingMesh);
+
+  if (parks.length) {
+    const parkMesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0x3f7d4a, roughness: 1 }), parks.length);
+    parks.forEach((mm, i) => parkMesh.setMatrixAt(i, mm));
+    group.add(parkMesh);
+    const trunk = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.12, 0.15, 1, 6),
+      new THREE.MeshStandardMaterial({ color: 0x5b4636 }),
+      trees.length
+    );
+    const crown = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.8, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 0.9 }),
+      trees.length
+    );
+    trees.forEach((p, i) => {
+      trunk.setMatrixAt(i, m.makeTranslation(p.x, p.y + 0.5, p.z));
+      crown.setMatrixAt(i, m.makeTranslation(p.x, p.y + 1.5, p.z));
+    });
+    group.add(trunk, crown);
+  }
+
+  // suelo
+  const outside = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD * 4, WORLD * 4),
+    new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 1 })
+  );
+  outside.rotation.x = -Math.PI / 2;
+  outside.position.y = -0.02;
+  group.add(outside);
+  const urban = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD * 0.96, WORLD * 0.96),
+    new THREE.MeshStandardMaterial({ color: 0x4a4c54, roughness: 0.95 })
+  );
+  urban.rotation.x = -Math.PI / 2;
+  group.add(urban);
+
+  return { group, heatMesh };
+}
 
 /**
- * Renderer 3D con three.js. Las feromonas se dibujan como cortinas
- * verticales cuya altura es proporcional a su intensidad; la mejor ruta
- * brilla sobre el suelo y las hormigas la recorren.
+ * Renderer 3D: una ciudad normal con cuadras, edificios y parques. Los
+ * lugares a visitar se marcan con pines y nombre; las hormigas caminan por
+ * las calles y las calles con más feromona brillan.
  */
-export function Three3DRenderer({ snapshot, onAddCity, showAntPaths, showBestTour }: TspRendererProps) {
+export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }: TspRendererProps) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const snapRef = useRef(snapshot);
-  const optsRef = useRef({ showAntPaths, showBestTour });
-  const addRef = useRef(onAddCity);
+  const propsRef = useRef({ snapshot, showBestTour, placeName, onAddStop });
 
   useEffect(() => {
-    snapRef.current = snapshot;
-    optsRef.current = { showAntPaths, showBestTour };
-    addRef.current = onAddCity;
-  }, [snapshot, showAntPaths, showBestTour, onAddCity]);
+    propsRef.current = { snapshot, showBestTour, placeName, onAddStop };
+  }, [snapshot, showBestTour, placeName, onAddStop]);
 
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
 
-    // ── escena básica ──
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x0d0e12);
     mount.appendChild(renderer.domElement);
     renderer.domElement.style.display = "block";
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0x0a0a0b, 150, 330);
-
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
-    camera.position.set(0, 70, 105);
+    scene.fog = new THREE.Fog(0x0d0e12, 130, 260);
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1000);
+    camera.position.set(30, 96, 80);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.maxPolarAngle = Math.PI * 0.47;
-    controls.minDistance = 40;
-    controls.maxDistance = 220;
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.35;
+    controls.maxPolarAngle = Math.PI * 0.46;
+    controls.minDistance = 25;
+    controls.maxDistance = 200;
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-    sun.position.set(40, 80, 30);
+    scene.add(new THREE.HemisphereLight(0xdfe7ff, 0x2a2420, 1.1));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 1.6);
+    sun.position.set(50, 90, 30);
     scene.add(sun);
 
-    // ── distrito: asfalto, calles y skyline ──
     const windows = createWindowTexture();
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD * 3, WORLD * 3),
-      new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.95 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    scene.add(ground);
-    const plaza = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD * 1.12, WORLD * 1.12),
-      new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.9 })
-    );
-    plaza.rotation.x = -Math.PI / 2;
-    plaza.position.y = 0.01;
-    scene.add(plaza);
-    const grid = new THREE.GridHelper(WORLD * 1.1, 11, 0x34363d, 0x26282e);
-    grid.position.y = 0.03;
-    scene.add(grid);
-    const skyline = createSkyline(WORLD, windows);
-    scene.add(skyline);
+    let city: { group: THREE.Group; heatMesh: THREE.InstancedMesh } | null = null;
+    let cityMap: CityMap | null = null;
 
-    // ── destinos: edificios con ventanas (instanced) ──
-    const buildingGeo = new THREE.BoxGeometry(1, 1, 1);
-    buildingGeo.translate(0, 0.5, 0);
-    const buildingMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.7,
-      emissive: 0xffffff,
-      emissiveMap: windows,
-      emissiveIntensity: 0.8,
-    });
-    const roofGeo = new THREE.SphereGeometry(0.35, 8, 6);
-    const roofMat = new THREE.MeshBasicMaterial({ color: 0x9bb8ff });
-    let cityMesh: THREE.InstancedMesh | null = null;
-    let roofMesh: THREE.InstancedMesh | null = null;
-    let citiesRef: SimulationSnapshot["cities"] | null = null;
+    // lugares: pin + nombre
+    const stopsGroup = new THREE.Group();
+    scene.add(stopsGroup);
+    let stopsRef: SimulationSnapshot["stops"] | null = null;
+    let labelLang = "";
+    const pinGeo = new THREE.SphereGeometry(0.9, 16, 12);
+    const poleGeo = new THREE.CylinderGeometry(0.14, 0.14, 7, 8);
+    poleGeo.translate(0, 3.5, 0);
+    const ringGeo = new THREE.RingGeometry(1.1, 1.6, 32);
+    ringGeo.rotateX(-Math.PI / 2);
 
-    const rebuildCities = (cities: SimulationSnapshot["cities"]) => {
-      if (cityMesh) {
-        scene.remove(cityMesh, roofMesh!);
-        cityMesh.dispose();
-        roofMesh!.dispose();
-      }
-      const n = Math.max(cities.length, 1);
-      cityMesh = new THREE.InstancedMesh(buildingGeo, buildingMat, n);
-      roofMesh = new THREE.InstancedMesh(roofGeo, roofMat, n);
-      const m = new THREE.Matrix4();
-      const col = new THREE.Color();
-      // edificios más pequeños cuando hay muchas ciudades
-      const size = Math.max(1.2, Math.min(3, 26 / Math.sqrt(cities.length || 1)));
-      cities.forEach((c, i) => {
-        const h = size * (1.2 + hash01(i, 7) * 2.6);
-        m.compose(
-          new THREE.Vector3(toWorld(c.x), 0, toWorld(c.y)),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash01(i, 8) * Math.PI),
-          new THREE.Vector3(size, h, size)
-        );
-        cityMesh!.setMatrixAt(i, m);
-        cityMesh!.setColorAt(i, col.setHex(DESTINATION_COLORS[i % DESTINATION_COLORS.length]));
-        m.makeTranslation(toWorld(c.x), h + 0.4, toWorld(c.y));
-        roofMesh!.setMatrixAt(i, m);
+    const rebuildStops = (snap: SimulationSnapshot, name: (i: number) => string) => {
+      stopsGroup.children.forEach((o) => {
+        const mesh = o as THREE.Mesh | THREE.Sprite;
+        const mat = mesh.material as THREE.MeshStandardMaterial | THREE.SpriteMaterial;
+        if (mat instanceof THREE.SpriteMaterial) mat.map?.dispose();
+        mat.dispose();
       });
-      cityMesh.count = cities.length;
-      roofMesh.count = cities.length;
-      scene.add(cityMesh, roofMesh);
-      citiesRef = cities;
+      stopsGroup.clear();
+      snap.stops.forEach((p, i) => {
+        const hotel = i === 0;
+        const color = hotel ? 0xfb923c : 0x60a5fa;
+        const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5 });
+        const x = W(p.x);
+        const z = W(p.y);
+        const pole = new THREE.Mesh(poleGeo, mat);
+        pole.position.set(x, 0, z);
+        const pin = new THREE.Mesh(pinGeo, mat);
+        pin.position.set(x, 7.6, z);
+        const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7 }));
+        ring.position.set(x, 0.12, z);
+        const label = makeLabel(name(i), hotel);
+        label.position.set(x, 10, z);
+        stopsGroup.add(pole, pin, ring, label);
+      });
+      stopsRef = snap.stops;
     };
 
-    // ── cintas de feromona sobre las calles (una geometría dinámica) ──
-    const wallGeo = new THREE.BufferGeometry();
-    const wallMat = new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const walls = new THREE.Mesh(wallGeo, wallMat);
-    scene.add(walls);
-    let wallCapacity = 0;
-    let wallPos = new Float32Array(0);
-    let wallCol = new Float32Array(0);
+    // mejor ruta
+    const routeMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.85 });
+    let routeMesh: THREE.Mesh | null = null;
+    let routeKey = "";
 
-    // rastro en el suelo (todas las aristas, incluso las débiles)
-    const floorGeo = new THREE.BufferGeometry();
-    const floorLines = new THREE.LineSegments(
-      floorGeo,
-      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    scene.add(floorLines);
-    let floorPos = new Float32Array(0);
-    let floorCol = new Float32Array(0);
-
-    // ── mejor ruta ──
-    const tourGeo = new THREE.BufferGeometry();
-    const tourLine = new THREE.LineLoop(tourGeo, new THREE.LineBasicMaterial({ color: 0x34d399 }));
-    scene.add(tourLine);
-    let tourTube: THREE.Mesh | null = null;
-    const tubeMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
-
-    // ── nido ──
-    const nestMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.6, 3.4, 1.6, 24),
-      new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xfb923c, emissiveIntensity: 0.35 })
-    );
-    nestMesh.position.y = 0.8;
-    scene.add(nestMesh);
-
-    // ── hormigas (instanced, orientadas según su dirección) ──
-    const antGeo = new THREE.CapsuleGeometry(0.7, 2.2, 4, 8);
-    antGeo.rotateZ(Math.PI / 2); // eje largo en X
+    // hormigas
+    const antGeo = new THREE.CapsuleGeometry(0.65, 1.7, 4, 8);
+    antGeo.rotateZ(Math.PI / 2);
     const antMesh = new THREE.InstancedMesh(
       antGeo,
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x802020, roughness: 0.4 }),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x501010, roughness: 0.4 }),
       MAX_ANTS
     );
     antMesh.count = 0;
     scene.add(antMesh);
-    const antColor = new THREE.Color();
-    const exploring = new THREE.Color(0xf87171);
-    const following = new THREE.Color(0xfbbf24);
 
-    // ── caminos de las hormigas en esta vuelta ──
-    const pathGeo = new THREE.BufferGeometry();
-    const pathLines = new THREE.LineSegments(
-      pathGeo,
-      new THREE.LineBasicMaterial({ color: 0xc4d7ff, transparent: true, opacity: 0.12, depthWrite: false })
-    );
-    scene.add(pathLines);
-    let pathPos = new Float32Array(0);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const col = new THREE.Color();
+    const one = new THREE.Vector3(1, 1, 1);
+    const pos = new THREE.Vector3();
 
-    let lastVersion = -1;
-    let lastTourKey = "";
-
-    const syncSnapshot = (snap: SimulationSnapshot) => {
-      if (snap.cities !== citiesRef) rebuildCities(snap.cities);
-
-      // feromonas → quads verticales (6 vértices por arista)
-      const edges = snap.pheromones;
-      if (edges.length > wallCapacity) {
-        wallCapacity = Math.ceil(edges.length * 1.5) + 16;
-        wallPos = new Float32Array(wallCapacity * 18);
-        wallCol = new Float32Array(wallCapacity * 18);
-        wallGeo.setAttribute("position", new THREE.BufferAttribute(wallPos, 3));
-        wallGeo.setAttribute("color", new THREE.BufferAttribute(wallCol, 3));
-        floorPos = new Float32Array(wallCapacity * 6);
-        floorCol = new Float32Array(wallCapacity * 6);
-        floorGeo.setAttribute("position", new THREE.BufferAttribute(floorPos, 3));
-        floorGeo.setAttribute("color", new THREE.BufferAttribute(floorCol, 3));
-      }
-      let p = 0;
-      for (const e of edges) {
-        const a = snap.cities[e.a];
-        const b = snap.cities[e.b];
-        if (!a || !b) continue;
-        const ax = toWorld(a.x), az = toWorld(a.y);
-        const bx = toWorld(b.x), bz = toWorld(b.y);
-        const alpha = trailAlpha(e.intensity);
-        if (alpha < 0.02) continue; // evaporado: ya no se ve
-        // cinta luminosa sobre la calle: ancho y brillo según la feromona
-        const half = 0.12 + alpha * 0.9;
-        const dx = bx - ax, dz = bz - az;
-        const len = Math.hypot(dx, dz) || 1;
-        const ox = (-dz / len) * half, oz = (dx / len) * half;
-        const k = 0.9 * alpha;
-        const r = 1 * k, g = 0.62 * k, bl = 0.12 * k;
-        const fi = 0.6 * alpha;
-        floorPos.set([ax, 0.09, az, bx, 0.09, bz], p * 6);
-        floorCol.set([fi, fi * 0.65, fi * 0.1, fi, fi * 0.65, fi * 0.1], p * 6);
-        const y = RIBBON_Y;
-        wallPos.set(
-          [ax - ox, y, az - oz, bx - ox, y, bz - oz, bx + ox, y, bz + oz, ax - ox, y, az - oz, bx + ox, y, bz + oz, ax + ox, y, az + oz],
-          p * 18
-        );
-        for (let v = 0; v < 6; v++) wallCol.set([r, g, bl], p * 18 + v * 3);
-        p++;
-      }
-      if (wallCapacity > 0) {
-        wallGeo.setDrawRange(0, p * 6);
-        (wallGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-        (wallGeo.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
-        wallGeo.computeBoundingSphere();
-        floorGeo.setDrawRange(0, p * 2);
-        (floorGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-        (floorGeo.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
-        floorGeo.computeBoundingSphere();
-      }
-
-      // mejor ruta: solo se reconstruye cuando cambia
-      const key = snap.bestTour.join(",");
-      if (key !== lastTourKey) {
-        lastTourKey = key;
-        const pts = snap.bestTour.map((ci) => {
-          const c = snap.cities[ci];
-          return new THREE.Vector3(toWorld(c.x), TOUR_Y, toWorld(c.y));
-        });
-        tourGeo.setFromPoints(pts);
-        if (tourTube) {
-          scene.remove(tourTube);
-          tourTube.geometry.dispose();
-          tourTube = null;
+    const sync = (snap: SimulationSnapshot, now: number) => {
+      const { showBestTour: best, placeName: name } = propsRef.current;
+      if (snap.map !== cityMap) {
+        if (city) {
+          scene.remove(city.group);
+          city.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
         }
-        if (pts.length > 2) {
+        city = buildCity(snap.map, windows);
+        scene.add(city.group);
+        cityMap = snap.map;
+      }
+      const lang = name(1);
+      if (snap.stops !== stopsRef || lang !== labelLang) {
+        rebuildStops(snap, name);
+        labelLang = lang;
+      }
+
+      // calles con feromona
+      if (city) {
+        const heat = city.heatMesh;
+        for (let i = 0; i < snap.map.segments.length; i++) {
+          const a = trailAlpha(snap.streetHeat[i] ?? 0);
+          heat.setColorAt(i, col.setRGB(a, 0.62 * a, 0.12 * a));
+        }
+        if (heat.instanceColor) heat.instanceColor.needsUpdate = true;
+      }
+
+      // mejor ruta por las calles
+      const key = snap.bestRoute.join(",");
+      if (key !== routeKey) {
+        routeKey = key;
+        if (routeMesh) {
+          scene.remove(routeMesh);
+          routeMesh.geometry.dispose();
+          routeMesh = null;
+        }
+        if (snap.bestRoute.length > 1) {
           const path = new THREE.CurvePath<THREE.Vector3>();
-          for (let i = 0; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i], pts[(i + 1) % pts.length]));
-          tourTube = new THREE.Mesh(new THREE.TubeGeometry(path, pts.length * 2, 0.35, 6, false), tubeMat);
-          scene.add(tourTube);
+          for (let i = 1; i < snap.bestRoute.length; i++) {
+            const a = snap.map.nodes[snap.bestRoute[i - 1]];
+            const b = snap.map.nodes[snap.bestRoute[i]];
+            if (a === b) continue;
+            path.add(new THREE.LineCurve3(new THREE.Vector3(W(a.x), 0.35, W(a.y)), new THREE.Vector3(W(b.x), 0.35, W(b.y))));
+          }
+          if (path.curves.length) {
+            routeMesh = new THREE.Mesh(new THREE.TubeGeometry(path, path.curves.length * 2, 0.16, 6, false), routeMat);
+            scene.add(routeMesh);
+          }
         }
       }
-    };
+      if (routeMesh) routeMesh.visible = best;
 
-    const syncAnts = (snap: SimulationSnapshot, now: number) => {
-      const nestCity = snap.cities[snap.nest];
-      nestMesh.visible = !!nestCity;
-      if (nestCity) nestMesh.position.set(toWorld(nestCity.x), 0.8, toWorld(nestCity.y));
-
-      const q = new THREE.Quaternion();
-      const up = new THREE.Vector3(0, 1, 0);
+      // hormigas caminando por las calles
       const count = Math.min(snap.ants.length, MAX_ANTS);
       for (let k = 0; k < count; k++) {
         const ant = snap.ants[k];
-        q.setFromAxisAngle(up, -ant.angle);
-        const bob = 1 + Math.abs(Math.sin(now / 90 + k)) * 0.25;
-        m.compose(new THREE.Vector3(toWorld(ant.x), 0.9 * bob, toWorld(ant.y)), q, new THREE.Vector3(1, 1, 1));
+        q.setFromAxisAngle(yAxis, -ant.angle);
+        pos.set(W(ant.x), 0.55 + Math.abs(Math.sin(now / 80 + k)) * 0.12, W(ant.y));
+        m.compose(pos, q, one);
         antMesh.setMatrixAt(k, m);
-        antMesh.setColorAt(k, antColor.copy(exploring).lerp(following, ant.trail));
+        const [r, g, b] = antRgb(ant.trail);
+        antMesh.setColorAt(k, col.setRGB(r / 255, g / 255, b / 255));
       }
       antMesh.count = count;
       antMesh.instanceMatrix.needsUpdate = true;
       if (antMesh.instanceColor) antMesh.instanceColor.needsUpdate = true;
-
-      // caminos recorridos (segmentos)
-      const show = optsRef.current.showAntPaths;
-      pathLines.visible = show;
-      if (show) {
-        let segs = 0;
-        for (const ant of snap.ants) segs += ant.path.length;
-        if (pathPos.length < segs * 6) {
-          pathPos = new Float32Array(Math.ceil(segs * 1.5) * 6 + 60);
-          pathGeo.setAttribute("position", new THREE.BufferAttribute(pathPos, 3));
-        }
-        let o = 0;
-        for (const ant of snap.ants) {
-          for (let i = 0; i < ant.path.length; i++) {
-            const a = snap.cities[ant.path[i]];
-            const b = i + 1 < ant.path.length ? snap.cities[ant.path[i + 1]] : { x: ant.x, y: ant.y };
-            pathPos.set([toWorld(a.x), 0.3, toWorld(a.y), toWorld(b.x), 0.3, toWorld(b.y)], o);
-            o += 6;
-          }
-        }
-        if (pathGeo.getAttribute("position")) {
-          pathGeo.setDrawRange(0, o / 3);
-          (pathGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-          pathGeo.computeBoundingSphere();
-        }
-      }
     };
 
-    // ── clic en el suelo para añadir ciudad ──
+    // clic en el suelo → nuevo lugar
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hit = new THREE.Vector3();
     let downAt = { x: 0, y: 0 };
     const onDown = (ev: PointerEvent) => {
       downAt = { x: ev.clientX, y: ev.clientY };
     };
     const onUp = (ev: PointerEvent) => {
-      // ignora arrastres (rotar cámara)
-      if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 5) return;
+      if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 5) return; // fue un arrastre
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObject(ground)[0];
-      if (!hit) return;
-      const x = hit.point.x / WORLD + 0.5;
-      const y = hit.point.z / WORLD + 0.5;
-      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) addRef.current({ x, y });
+      if (!raycaster.ray.intersectPlane(plane, hit)) return;
+      const x = hit.x / WORLD + 0.5;
+      const y = hit.z / WORLD + 0.5;
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) propsRef.current.onAddStop({ x, y });
     };
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointerup", onUp);
-    const stopAutoRotate = () => (controls.autoRotate = false);
-    controls.addEventListener("start", stopAutoRotate);
 
-    // ── tamaño ──
     const resize = () => {
       const w = mount.clientWidth;
       const h = mount.clientHeight;
@@ -354,19 +424,14 @@ export function Three3DRenderer({ snapshot, onAddCity, showAntPaths, showBestTou
     ro.observe(mount);
     resize();
 
-    // ── bucle ──
-    const m = new THREE.Matrix4();
     let raf = 0;
+    let lastVersion = -1;
     const tick = (now: number) => {
-      const snap = snapRef.current;
-      if (snap.version !== lastVersion || snap.cities !== citiesRef) {
+      const snap = propsRef.current.snapshot;
+      if (snap.version !== lastVersion || snap.map !== cityMap || snap.ants.length) {
         lastVersion = snap.version;
-        syncSnapshot(snap);
+        sync(snap, now);
       }
-      syncAnts(snap, now);
-      const showBest = optsRef.current.showBestTour;
-      tourLine.visible = showBest;
-      if (tourTube) tourTube.visible = showBest;
       controls.update();
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
@@ -376,7 +441,6 @@ export function Three3DRenderer({ snapshot, onAddCity, showAntPaths, showBestTou
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      controls.removeEventListener("start", stopAutoRotate);
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointerup", onUp);
       controls.dispose();
@@ -387,6 +451,7 @@ export function Three3DRenderer({ snapshot, onAddCity, showAntPaths, showBestTou
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
         else mat?.dispose();
       });
+      windows.dispose();
       renderer.dispose();
       mount.removeChild(renderer.domElement);
     };
@@ -396,7 +461,7 @@ export function Three3DRenderer({ snapshot, onAddCity, showAntPaths, showBestTou
     <div
       ref={mountRef}
       className="h-full w-full cursor-crosshair"
-      aria-label="Vista 3D de la colonia: arrastra para rotar, clic en el suelo para añadir una ciudad"
+      aria-label="Ciudad 3D: arrastra para rotar, clic en una esquina para añadir un lugar"
     />
   );
 }

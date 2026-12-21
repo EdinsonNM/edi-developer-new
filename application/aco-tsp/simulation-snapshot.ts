@@ -1,13 +1,6 @@
-import type { City } from "@/domain/aco-tsp";
+import type { City, CityMap } from "@/domain/aco-tsp";
 
-/** Arista de feromona normalizada para la vista (0..1). */
-export interface PheromoneEdge {
-  a: number;
-  b: number;
-  intensity: number;
-}
-
-/** Hormiga en movimiento (modo en vivo). */
+/** Hormiga en movimiento por las calles (modo en vivo). */
 export interface AntView {
   x: number;
   y: number;
@@ -15,30 +8,35 @@ export interface AntView {
   angle: number;
   /** Feromona del tramo que recorre (0..1): cuánto "sigue el rastro". */
   trail: number;
-  /** Ciudades ya visitadas en esta vuelta, en orden. */
-  path: readonly number[];
-  /** Ya visitó todas y vuelve al nido. */
+  /** Ya visitó todos los lugares y vuelve al hotel. */
   returning: boolean;
 }
 
 export type SimulationMode = "live" | "fast";
 
 /**
- * DTO inmutable que la capa de presentación consume. Cualquier renderer
- * (2D, 3D, u otro) solo necesita esto: no conoce la colonia ni sus listas.
+ * DTO que consume la capa de presentación. Cualquier renderer (2D, 3D u
+ * otro) solo necesita esto: no conoce la colonia ni sus listas enlazadas.
  */
 export interface SimulationSnapshot {
   version: number;
-  cities: readonly City[];
-  bestTour: readonly number[];
-  pheromones: readonly PheromoneEdge[];
+  /** Mapa de calles y manzanas (misma referencia mientras no cambie). */
+  map: CityMap;
+  /** Lugares a visitar (posición normalizada 0..1). El índice 0 es el hotel. */
+  stops: readonly City[];
+  /** Esquina de la red donde está cada lugar. */
+  stopNodes: readonly number[];
+  /** Feromona por tramo de calle (0..1), índice = segmento del mapa. */
+  streetHeat: Float32Array;
+  /** Mejor ruta como secuencia de esquinas (cerrada, vuelve al hotel). */
+  bestRoute: readonly number[];
+  /** Orden de visita de los lugares en la mejor ruta. */
+  bestOrder: readonly number[];
+  ants: readonly AntView[];
   iteration: number;
   bestLength: number;
   history: readonly number[];
   storedEdges: number;
   matrixCells: number;
   mode: SimulationMode;
-  /** Ciudad nido desde donde salen las hormigas en modo en vivo. */
-  nest: number;
-  ants: readonly AntView[];
 }
