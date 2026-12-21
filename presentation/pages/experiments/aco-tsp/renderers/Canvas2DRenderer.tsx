@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import type { SimulationSnapshot } from "@/application/aco-tsp";
 import type { CityMap } from "@/domain/aco-tsp";
 import { hash01 } from "./city-scenery";
@@ -105,7 +106,7 @@ function computeView(w: number, h: number): View {
 }
 
 /** Renderer 2D: mapa de ciudad visto desde arriba. */
-export function Canvas2DRenderer({ snapshot, onAddStop, showBestTour, placeName }: TspRendererProps) {
+export function Canvas2DRenderer({ snapshot, onAddStop, onMoveStop, onRemoveStop, showBestTour, placeName }: TspRendererProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const propsRef = useRef({ snapshot, showBestTour, placeName });
 
@@ -246,20 +247,76 @@ export function Canvas2DRenderer({ snapshot, onAddStop, showBestTour, placeName 
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const handleClick = (ev: React.MouseEvent<HTMLCanvasElement>) => {
+  const drag = useRef<{ index: number; moved: boolean; x: number; y: number } | null>(null);
+  const [hoverPin, setHoverPin] = useState(false);
+
+  const toMap = (ev: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>) => {
     const rect = ev.currentTarget.getBoundingClientRect();
     const v = computeView(rect.width, rect.height);
-    const x = (ev.clientX - rect.left - v.ox) / v.size;
-    const y = (ev.clientY - rect.top - v.oy) / v.size;
+    const px = ev.clientX - rect.left;
+    const py = ev.clientY - rect.top;
+    return { x: (px - v.ox) / v.size, y: (py - v.oy) / v.size, px, py, v };
+  };
+
+  /** Lugar bajo el puntero (cuerpo del pin o su base), o -1. */
+  const pinAt = (ev: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>) => {
+    const { px, py, v } = toMap(ev);
+    let best = -1;
+    let bestD = 16;
+    snapshot.stops.forEach((c, i) => {
+      const sx = v.ox + c.x * v.size;
+      const sy = v.oy + c.y * v.size;
+      const d = Math.min(Math.hypot(px - sx, py - sy), Math.hypot(px - sx, py - (sy - 13)));
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+
+  const onPointerDown = (ev: React.PointerEvent<HTMLCanvasElement>) => {
+    const index = pinAt(ev);
+    drag.current = { index, moved: false, x: ev.clientX, y: ev.clientY };
+    if (index >= 0) ev.currentTarget.setPointerCapture(ev.pointerId);
+  };
+
+  const onPointerMove = (ev: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d) {
+      setHoverPin(pinAt(ev) >= 0);
+      return;
+    }
+    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4) d.moved = true;
+    if (d.index >= 0 && d.moved) {
+      const { x, y } = toMap(ev);
+      onMoveStop(d.index, { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) });
+    }
+  };
+
+  const onPointerUp = (ev: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.moved || d.index >= 0) return;
+    const { x, y } = toMap(ev);
     if (x >= 0 && x <= 1 && y >= 0 && y <= 1) onAddStop({ x, y });
+  };
+
+  const onDoubleClick = (ev: React.MouseEvent<HTMLCanvasElement>) => {
+    const index = pinAt(ev);
+    if (index > 0) onRemoveStop(index);
   };
 
   return (
     <canvas
       ref={canvasRef}
-      onClick={handleClick}
-      className="h-full w-full cursor-crosshair"
-      aria-label="Mapa 2D de la ciudad: haz clic en una esquina para añadir un lugar"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerLeave={() => setHoverPin(false)}
+      onDoubleClick={onDoubleClick}
+      className={cn("h-full w-full touch-none", hoverPin ? "cursor-grab" : "cursor-crosshair")}
+      aria-label="Mapa 2D de la ciudad: clic en una esquina añade un lugar, arrastra un lugar para moverlo, doble clic lo quita"
     />
   );
 }

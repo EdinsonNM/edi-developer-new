@@ -10,6 +10,10 @@ export interface TspRendererProps {
   snapshot: SimulationSnapshot;
   /** El usuario marca un lugar (coordenadas normalizadas 0..1). */
   onAddStop: (city: City) => void;
+  /** Arrastrar un lugar a otra esquina. */
+  onMoveStop: (index: number, city: City) => void;
+  /** Doble clic sobre un lugar lo quita (el hotel no). */
+  onRemoveStop: (index: number) => void;
   /** Dibuja la mejor ruta encontrada. */
   showBestTour: boolean;
   /** Nombre visible de cada lugar. */

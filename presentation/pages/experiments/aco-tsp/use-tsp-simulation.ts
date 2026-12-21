@@ -88,6 +88,13 @@ export function useTspSimulation(initialStops = 12) {
       simulation.addStopAt(city);
       refresh();
     },
+    moveStop: (index: number, city: City) => {
+      if (simulation.moveStop(index, city)) refresh();
+    },
+    removeStop: (index: number) => {
+      simulation.removeStop(index);
+      refresh();
+    },
     clear: () => {
       setRunning(false);
       simulation.clear();

@@ -224,13 +224,13 @@ function buildCity(map: CityMap, windows: THREE.Texture): { group: THREE.Group; 
  * lugares a visitar se marcan con pines y nombre; las hormigas caminan por
  * las calles y las calles con más feromona brillan.
  */
-export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }: TspRendererProps) {
+export function Three3DRenderer({ snapshot, onAddStop, onMoveStop, onRemoveStop, showBestTour, placeName }: TspRendererProps) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const propsRef = useRef({ snapshot, showBestTour, placeName, onAddStop });
+  const propsRef = useRef({ snapshot, showBestTour, placeName, onAddStop, onMoveStop, onRemoveStop });
 
   useEffect(() => {
-    propsRef.current = { snapshot, showBestTour, placeName, onAddStop };
-  }, [snapshot, showBestTour, placeName, onAddStop]);
+    propsRef.current = { snapshot, showBestTour, placeName, onAddStop, onMoveStop, onRemoveStop };
+  }, [snapshot, showBestTour, placeName, onAddStop, onMoveStop, onRemoveStop]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -414,27 +414,84 @@ export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }
       if (antMesh.instanceColor) antMesh.instanceColor.needsUpdate = true;
     };
 
-    // clic en el suelo → nuevo lugar
+    // clic en el suelo → nuevo lugar; arrastrar un pin → moverlo; doble clic → quitarlo
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hit = new THREE.Vector3();
+    const proj = new THREE.Vector3();
+    const el = renderer.domElement;
     let downAt = { x: 0, y: 0 };
-    const onDown = (ev: PointerEvent) => {
-      downAt = { x: ev.clientX, y: ev.clientY };
-    };
-    const onUp = (ev: PointerEvent) => {
-      if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 5) return; // fue un arrastre
-      const rect = renderer.domElement.getBoundingClientRect();
+    let dragIndex = -1;
+    let dragMoved = false;
+
+    const groundAt = (ev: PointerEvent | MouseEvent) => {
+      const rect = el.getBoundingClientRect();
       pointer.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      if (!raycaster.ray.intersectPlane(plane, hit)) return;
-      const x = hit.x / WORLD + 0.5;
-      const y = hit.z / WORLD + 0.5;
-      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) propsRef.current.onAddStop({ x, y });
+      if (!raycaster.ray.intersectPlane(plane, hit)) return null;
+      return { x: hit.x / WORLD + 0.5, y: hit.z / WORLD + 0.5 };
     };
-    renderer.domElement.addEventListener("pointerdown", onDown);
-    renderer.domElement.addEventListener("pointerup", onUp);
+    /** Pin bajo el puntero: se compara en pantalla con la cabeza y la base de cada pin. */
+    const pinAt = (ev: PointerEvent | MouseEvent) => {
+      const rect = el.getBoundingClientRect();
+      const px = ev.clientX - rect.left;
+      const py = ev.clientY - rect.top;
+      let best = -1;
+      let bestD = 18;
+      propsRef.current.snapshot.stops.forEach((c, i) => {
+        for (const h of [0, 3.5, 7.6]) {
+          proj.set(W(c.x), h, W(c.y)).project(camera);
+          const sx = ((proj.x + 1) / 2) * rect.width;
+          const sy = ((1 - proj.y) / 2) * rect.height;
+          const d = Math.hypot(px - sx, py - sy);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+      });
+      return best;
+    };
+    const onDown = (ev: PointerEvent) => {
+      downAt = { x: ev.clientX, y: ev.clientY };
+      dragMoved = false;
+      dragIndex = pinAt(ev);
+      if (dragIndex >= 0) {
+        controls.enabled = false; // no rotar la cámara mientras se arrastra un lugar
+        el.setPointerCapture(ev.pointerId);
+      }
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (dragIndex < 0) {
+        el.style.cursor = pinAt(ev) >= 0 ? "grab" : "";
+        return;
+      }
+      if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 4) dragMoved = true;
+      if (!dragMoved) return;
+      el.style.cursor = "grabbing";
+      const g = groundAt(ev);
+      if (g) propsRef.current.onMoveStop(dragIndex, { x: Math.min(1, Math.max(0, g.x)), y: Math.min(1, Math.max(0, g.y)) });
+    };
+    const onUp = (ev: PointerEvent) => {
+      const wasPin = dragIndex >= 0;
+      dragIndex = -1;
+      controls.enabled = true;
+      el.style.cursor = "";
+      if (wasPin || dragMoved) return;
+      if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 5) return; // fue un giro de cámara
+      const g = groundAt(ev);
+      if (g && g.x >= 0 && g.x <= 1 && g.y >= 0 && g.y <= 1) propsRef.current.onAddStop(g);
+    };
+    const onDbl = (ev: MouseEvent) => {
+      const i = pinAt(ev);
+      if (i > 0) propsRef.current.onRemoveStop(i);
+    };
+    // en captura, para decidir antes que OrbitControls si es un arrastre de pin
+    el.addEventListener("pointerdown", onDown, { capture: true });
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("dblclick", onDbl);
 
     const resize = () => {
       const w = mount.clientWidth;
@@ -464,8 +521,10 @@ export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      renderer.domElement.removeEventListener("pointerdown", onDown);
-      renderer.domElement.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointerdown", onDown, { capture: true });
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("dblclick", onDbl);
       controls.dispose();
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;

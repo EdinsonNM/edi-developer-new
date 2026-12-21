@@ -50,7 +50,9 @@ const copy = (es: boolean) => ({
   best: es ? "Mejor distancia" : "Best length",
   memory: es ? "Aristas en listas vs. matriz n²" : "Edges in lists vs. n² matrix",
   saving: es ? "menos memoria" : "less memory",
-  hint: es ? "Clic en una esquina para añadir un lugar. En 3D arrastra para rotar." : "Click a corner to add a place. In 3D drag to rotate.",
+  hint: es
+    ? "Clic en una esquina: añade un lugar · Arrastra un pin: lo mueves · Doble clic en un pin: lo quitas · En 3D, arrastra el fondo para girar la cámara."
+    : "Click a corner: add a place · Drag a pin: move it · Double-click a pin: remove it · In 3D, drag the background to rotate the camera.",
   km: "km",
   archTitle: es ? "Arquitectura limpia" : "Clean architecture",
   arch: es
@@ -133,7 +135,6 @@ export function AcoTspExperiment() {
   const es = language === "es";
   const sim = useTspSimulation(12);
   const [mode, setMode] = useState<RendererMode>("3d");
-  const [stopCount, setStopCount] = useState(12);
   const [showBest, setShowBest] = useState(true);
   const { snapshot, params } = sim;
   const nameOf = useCallback((i: number) => placeName(i, es), [es]);
@@ -181,9 +182,16 @@ export function AcoTspExperiment() {
               </div>
             </div>
             <div className="relative aspect-square w-full sm:aspect-[4/3]">
-              <Renderer snapshot={snapshot} onAddStop={sim.addStop} showBestTour={showBest} placeName={nameOf} />
+              <Renderer
+                snapshot={snapshot}
+                onAddStop={sim.addStop}
+                onMoveStop={sim.moveStop}
+                onRemoveStop={sim.removeStop}
+                showBestTour={showBest}
+                placeName={nameOf}
+              />
             </div>
-            <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#6b6b70]">{t.hint}</p>
+            <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#9B9BA1]">{t.hint}</p>
           </section>
 
         </div>
@@ -229,13 +237,13 @@ export function AcoTspExperiment() {
           )}
 
           <div className="space-y-4 rounded-xl border border-white/[.08] bg-white/[.03] p-4">
-            <Slider label={t.places} value={stopCount} min={3} max={24} step={1} onChange={setStopCount} />
+            <Slider label={t.places} value={snapshot.stops.length} min={3} max={Math.max(24, snapshot.stops.length)} step={1} onChange={(v) => sim.randomStops(v)} />
             <div className="flex flex-wrap gap-2">
-              <Btn onClick={() => sim.randomStops(stopCount)}>
+              <Btn onClick={() => sim.randomStops(Math.max(3, snapshot.stops.length))}>
                 <MapPin className="h-4 w-4" />
                 {t.newPlaces}
               </Btn>
-              <Btn onClick={() => sim.newCity(stopCount)}>
+              <Btn onClick={() => sim.newCity(Math.max(3, snapshot.stops.length))}>
                 <Building2 className="h-4 w-4" />
                 {t.newCity}
               </Btn>

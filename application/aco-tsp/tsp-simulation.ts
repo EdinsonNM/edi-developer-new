@@ -22,6 +22,11 @@ const TRAIL_DEPOSIT = 0.22;
 const TRAIL_FADE_SECONDS = 7;
 /** Índice del hotel (de donde salen y a donde vuelven las hormigas). */
 const HOTEL = 0;
+/** Distancia (en unidades del mapa) entre salidas sucesivas del hotel. */
+const DEPARTURE_GAP = 0.018;
+/** Separación lateral entre carriles, para que hormigas en el mismo tramo no se tapen. */
+const LANE_WIDTH = 0.0045;
+const LANES = 5;
 
 /** Estado de una hormiga caminando por las calles. */
 interface LiveAnt {
@@ -40,6 +45,10 @@ interface LiveAnt {
   traveled: number;
   returning: boolean;
   finished: boolean;
+  /** Distancia que espera en el hotel antes de salir (salidas escalonadas). */
+  wait: number;
+  /** Carril lateral (-2..2) para dibujarla un poco desplazada. */
+  lane: number;
 }
 
 /**
@@ -113,6 +122,24 @@ export class TspSimulation {
     this.setStops([...this.stopNodes, node]);
   }
 
+  /** Mueve un lugar a la esquina más cercana. Devuelve false si ya hay otro lugar ahí. */
+  moveStop(index: number, city: City): boolean {
+    if (index < 0 || index >= this.stopNodes.length) return false;
+    const node = this.network.nearestNode(city.x, city.y);
+    if (node === this.stopNodes[index]) return true;
+    if (this.stopNodes.includes(node)) return false;
+    const next = this.stopNodes.slice();
+    next[index] = node;
+    this.setStops(next);
+    return true;
+  }
+
+  /** Quita un lugar (el hotel, índice 0, no se puede quitar). */
+  removeStop(index: number): void {
+    if (index <= 0 || index >= this.stopNodes.length) return;
+    this.setStops(this.stopNodes.filter((_, i) => i !== index));
+  }
+
   clear(): void {
     this.setStops(this.stopNodes.slice(0, 1));
   }
@@ -165,6 +192,11 @@ export class TspSimulation {
 
     for (const ant of this.live) {
       let budget = speed * dt;
+      if (ant.wait > 0) {
+        const w = Math.min(ant.wait, budget);
+        ant.wait -= w;
+        budget -= w;
+      }
       while (budget > 0 && !ant.finished) {
         const legLen = ant.cumulative[ant.cumulative.length - 1];
         const remaining = legLen - ant.traveled;
@@ -204,10 +236,13 @@ export class TspSimulation {
     const ants: AntView[] = [];
     if (c && this.mode === "live") {
       for (const ant of this.live) {
-        if (ant.finished) continue;
+        if (ant.finished || ant.wait > 0) continue;
         const pos = this.positionOn(ant);
+        const off = ant.lane * LANE_WIDTH;
         ants.push({
           ...pos,
+          x: pos.x - Math.sin(pos.angle) * off,
+          y: pos.y + Math.cos(pos.angle) * off,
           trail: Math.min(1, c.pheromone(ant.from, ant.to) / max),
           returning: ant.returning,
           ...this.tailOf(ant),
@@ -273,7 +308,7 @@ export class TspSimulation {
       this.live = [];
       return;
     }
-    this.live = Array.from({ length: this.params.ants }, () => {
+    this.live = Array.from({ length: this.params.ants }, (_, k) => {
       const walker = colony.spawnAnt(HOTEL);
       const to = colony.chooseNext(walker);
       walker.moveTo(to);
@@ -288,6 +323,8 @@ export class TspSimulation {
         traveled: 0,
         returning: false,
         finished: false,
+        wait: k * DEPARTURE_GAP,
+        lane: (k % LANES) - (LANES - 1) / 2,
       };
       this.planLeg(ant);
       return ant;
