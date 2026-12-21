@@ -20,8 +20,9 @@ export function InternalLayout({ children }: { children: ReactNode }) {
   const es = language === "es";
 
   const isBlogPost = pathname.startsWith("/blog/") && pathname !== "/blog";
-  const backHref = isBlogPost ? "/blog" : "/";
-  const backLabel = isBlogPost ? "Blog" : es ? "Inicio" : "Home";
+  const isExperiment = pathname.startsWith("/experimentos/");
+  const backHref = isBlogPost ? "/blog" : isExperiment ? "/experimentos" : "/";
+  const backLabel = isBlogPost ? "Blog" : isExperiment ? (es ? "Experimentos" : "Experiments") : es ? "Inicio" : "Home";
 
   return (
     <div className="internal-dark">
