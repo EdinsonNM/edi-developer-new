@@ -23,7 +23,7 @@ const TRAIL_FADE_SECONDS = 7;
 /** Índice del hotel (de donde salen y a donde vuelven las hormigas). */
 const HOTEL = 0;
 /** Distancia (en unidades del mapa) entre salidas sucesivas del hotel. */
-const DEPARTURE_GAP = 0.018;
+const DEPARTURE_GAP = 0.006;
 /** Separación lateral entre carriles, para que hormigas en el mismo tramo no se tapen. */
 const LANE_WIDTH = 0.0045;
 const LANES = 5;
@@ -73,6 +73,8 @@ export class TspSimulation {
   private mode: SimulationMode = "live";
   private live: LiveAnt[] = [];
   private segCache = new Map<number, number[]>();
+  private distinctTours = 0;
+  private lastAnts = 0;
   private heat: Float32Array;
   private fresh: Float32Array;
 
@@ -162,6 +164,8 @@ export class TspSimulation {
         ? new AntColony(this.stops, this.params, this.deps.rng, (i, j) => this.network.distance(nodes[i], nodes[j]))
         : null;
     this.live = [];
+    this.distinctTours = 0;
+    this.lastAnts = 0;
     this.fresh.fill(0);
     if (this.mode === "live") this.releaseAnts();
     this.version++;
@@ -214,10 +218,18 @@ export class TspSimulation {
     }
 
     if (this.live.every((a) => a.finished)) {
-      colony.completeIteration(this.live.map((a) => a.walker.tour));
+      const tours = this.live.map((a) => a.walker.tour);
+      this.distinctTours = new Set(tours.map((t) => Array.from(t).join(","))).size;
+      this.lastAnts = tours.length;
+      colony.completeIteration(tours);
       this.releaseAnts();
     }
     this.version++;
+  }
+
+  /** Iteraciones completadas por la colonia actual. */
+  getIteration(): number {
+    return this.colony?.iteration ?? 0;
   }
 
   snapshot(): SimulationSnapshot {
@@ -270,6 +282,8 @@ export class TspSimulation {
       bestOrder,
       ants,
       iteration: c?.iteration ?? 0,
+      distinctTours: this.distinctTours,
+      lastAnts: this.lastAnts,
       bestLength: c && Number.isFinite(c.bestLength) ? c.bestLength : 0,
       history: c ? c.history.slice(-HISTORY_LIMIT) : [],
       storedEdges: c?.storedEdges ?? 0,

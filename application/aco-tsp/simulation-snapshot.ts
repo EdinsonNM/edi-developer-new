@@ -42,6 +42,10 @@ export interface SimulationSnapshot {
   bestOrder: readonly number[];
   ants: readonly AntView[];
   iteration: number;
+  /** Recorridos distintos en la última iteración (muestra cuánto exploran). */
+  distinctTours: number;
+  /** Hormigas de la última iteración. */
+  lastAnts: number;
   bestLength: number;
   history: readonly number[];
   storedEdges: number;

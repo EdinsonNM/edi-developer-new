@@ -47,6 +47,9 @@ const copy = (es: boolean) => ({
   candidates: es ? "Vecinos candidatos" : "Candidate neighbours",
   localSearch: es ? "Búsqueda local 2-opt" : "2-opt local search",
   iteration: es ? "Iteración" : "Iteration",
+  maxIter: es ? "Número de iteraciones" : "Number of iterations",
+  distinct: es ? "Recorridos distintos (última iteración)" : "Distinct tours (last iteration)",
+  distinctHint: es ? "← cuántas hormigas probaron un orden diferente" : "← how many ants tried a different order",
   best: es ? "Mejor distancia" : "Best length",
   memory: es ? "Aristas en listas vs. matriz n²" : "Edges in lists vs. n² matrix",
   saving: es ? "menos memoria" : "less memory",
@@ -202,12 +205,22 @@ export function AcoTspExperiment() {
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl border border-white/[.08] bg-white/[.03] p-3">
               <p className="text-xs text-[#6b6b70]">{t.iteration}</p>
-              <p className="internal-mono mt-1 text-xl text-[#FAFAF9]">{snapshot.iteration}</p>
+              <p className="internal-mono mt-1 text-xl text-[#FAFAF9]">
+                {snapshot.iteration}
+                <span className="text-sm text-[#6b6b70]"> / {sim.maxIterations}</span>
+              </p>
             </div>
             <div className="rounded-xl border border-white/[.08] bg-white/[.03] p-3">
               <p className="text-xs text-[#6b6b70]">{t.best}</p>
               <p className="internal-mono mt-1 text-xl text-emerald-300">
                 {(snapshot.bestLength * 3).toFixed(2)} {t.km}
+              </p>
+            </div>
+            <div className="col-span-2 rounded-xl border border-white/[.08] bg-white/[.03] p-3">
+              <p className="text-xs text-[#6b6b70]">{t.distinct}</p>
+              <p className="internal-mono mt-1 text-sm text-[#FAFAF9]">
+                {snapshot.lastAnts > 0 ? `${snapshot.distinctTours} / ${snapshot.lastAnts}` : "—"}
+                <span className="ml-2 text-[#6b6b70]">{t.distinctHint}</span>
               </p>
             </div>
             <div className="col-span-2 rounded-xl border border-white/[.08] bg-white/[.03] p-3">
@@ -273,6 +286,7 @@ export function AcoTspExperiment() {
             ) : (
               <Slider label={t.speed} value={sim.speed} min={1} max={20} step={1} onChange={sim.setSpeed} />
             )}
+            <Slider label={t.maxIter} value={sim.maxIterations} min={10} max={1000} step={10} onChange={sim.setMaxIterations} />
             <Slider label={t.ants} value={params.ants} min={1} max={80} step={1} onChange={(v) => sim.updateParams({ ants: v })} />
             <Slider label={t.alpha} value={params.alpha} min={0} max={5} step={0.1} onChange={(v) => sim.updateParams({ alpha: v })} format={(v) => v.toFixed(1)} />
             <Slider label={t.beta} value={params.beta} min={0} max={10} step={0.1} onChange={(v) => sim.updateParams({ beta: v })} format={(v) => v.toFixed(1)} />

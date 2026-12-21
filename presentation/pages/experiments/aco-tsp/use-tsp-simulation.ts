@@ -25,10 +25,12 @@ export function useTspSimulation(initialStops = 12) {
   const [speed, setSpeed] = useState(2);
   /** Modo en vivo: distancia que recorre cada hormiga por segundo. */
   const [antSpeed, setAntSpeed] = useState(0.6);
-  const speedRef = useRef({ speed, antSpeed, mode });
+  /** La simulación se detiene sola al llegar a este número de iteraciones. */
+  const [maxIterations, setMaxIterations] = useState(100);
+  const speedRef = useRef({ speed, antSpeed, mode, maxIterations });
   useEffect(() => {
-    speedRef.current = { speed, antSpeed, mode };
-  }, [speed, antSpeed, mode]);
+    speedRef.current = { speed, antSpeed, mode, maxIterations };
+  }, [speed, antSpeed, mode, maxIterations]);
 
   const refresh = useCallback(() => setSnapshot(simulation.snapshot()), [simulation]);
 
@@ -44,8 +46,13 @@ export function useTspSimulation(initialStops = 12) {
       const dt = Math.min(0.05, (now - last) / 1000); // evita saltos al volver a la pestaña
       last = now;
       const cfg = speedRef.current;
+      const done = simulation.getIteration();
+      if (done >= cfg.maxIterations) {
+        setRunning(false);
+        return;
+      }
       if (cfg.mode === "live") simulation.tick(dt, cfg.antSpeed);
-      else simulation.step(cfg.speed);
+      else simulation.step(Math.min(cfg.speed, cfg.maxIterations - done));
       refresh();
       raf = requestAnimationFrame(loop);
     };
@@ -67,7 +74,15 @@ export function useTspSimulation(initialStops = 12) {
     setSpeed,
     antSpeed,
     setAntSpeed,
-    toggleRunning: () => setRunning((r) => !r && simulation.canRun()),
+    maxIterations,
+    setMaxIterations,
+    toggleRunning: () => {
+      if (running) return setRunning(false);
+      // si ya llegó al límite, Reproducir empieza una colonia nueva
+      if (simulation.getIteration() >= speedRef.current.maxIterations) simulation.resetColony();
+      setRunning(simulation.canRun());
+      refresh();
+    },
     step: () => {
       simulation.step(1);
       refresh();

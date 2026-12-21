@@ -37,11 +37,11 @@ export interface AcoParams {
 export const DEFAULT_PARAMS: AcoParams = {
   ants: 20,
   alpha: 1,
-  beta: 3,
+  beta: 2,
   rho: 0.1,
   q: 1,
   candidates: 12,
-  q0: 0.1,
+  q0: 0,
   localSearch: true,
 };
 
