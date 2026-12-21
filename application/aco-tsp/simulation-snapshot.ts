@@ -7,6 +7,22 @@ export interface PheromoneEdge {
   intensity: number;
 }
 
+/** Hormiga en movimiento (modo en vivo). */
+export interface AntView {
+  x: number;
+  y: number;
+  /** Dirección de avance en radianes (plano x/y). */
+  angle: number;
+  /** Feromona del tramo que recorre (0..1): cuánto "sigue el rastro". */
+  trail: number;
+  /** Ciudades ya visitadas en esta vuelta, en orden. */
+  path: readonly number[];
+  /** Ya visitó todas y vuelve al nido. */
+  returning: boolean;
+}
+
+export type SimulationMode = "live" | "fast";
+
 /**
  * DTO inmutable que la capa de presentación consume. Cualquier renderer
  * (2D, 3D, u otro) solo necesita esto: no conoce la colonia ni sus listas.
@@ -21,4 +37,8 @@ export interface SimulationSnapshot {
   history: readonly number[];
   storedEdges: number;
   matrixCells: number;
+  mode: SimulationMode;
+  /** Ciudad nido desde donde salen las hormigas en modo en vivo. */
+  nest: number;
+  ants: readonly AntView[];
 }

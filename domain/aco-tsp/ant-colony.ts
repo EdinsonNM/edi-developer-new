@@ -20,6 +20,7 @@
  *    modo que la regla probabilística evalúa O(k) opciones y no O(n).
  */
 
+import { AntWalker } from "./ant-walker";
 import { DEFAULT_PARAMS, type AcoParams, type City, type RandomSource } from "./entities";
 
 /** Nodo de la lista enlazada de feromonas de una ciudad. */
@@ -70,11 +71,6 @@ export class AntColony {
   /** Vecinos más cercanos de cada ciudad (k por ciudad, no n). */
   private neighbors: Int32Array[];
 
-  /** Lista doblemente enlazada de no visitadas (reutilizada por cada hormiga). */
-  private prev: Int32Array;
-  private next: Int32Array;
-  private visited: Uint8Array;
-  private unvisitedHead = -1;
 
   bestTour: Int32Array | null = null;
   bestLength = Infinity;
@@ -91,9 +87,6 @@ export class AntColony {
     this.params = { ...DEFAULT_PARAMS, ...params };
     this.rng = rng;
     this.heads = new Array(this.n).fill(null);
-    this.prev = new Int32Array(this.n);
-    this.next = new Int32Array(this.n);
-    this.visited = new Uint8Array(this.n);
     this.neighbors = this.buildNeighbors(this.params.candidates);
 
     const nn = this.n > 1 ? this.nearestNeighborLength() : 1;
@@ -226,44 +219,24 @@ export class AntColony {
     return result;
   }
 
-  private resetUnvisited(): void {
-    for (let i = 0; i < this.n; i++) {
-      this.prev[i] = i - 1;
-      this.next[i] = i + 1 < this.n ? i + 1 : -1;
-      this.visited[i] = 0;
-    }
-    this.unvisitedHead = this.n > 0 ? 0 : -1;
-  }
-
-  private removeUnvisited(c: number): void {
-    const p = this.prev[c];
-    const nx = this.next[c];
-    if (p !== -1) this.next[p] = nx;
-    else this.unvisitedHead = nx;
-    if (nx !== -1) this.prev[nx] = p;
-    this.visited[c] = 1;
-  }
-
   private nearestNeighborLength(): number {
-    this.resetUnvisited();
-    let cur = 0;
-    this.removeUnvisited(0);
+    const ant = new AntWalker(this.n, 0);
     let len = 0;
-    while (this.unvisitedHead !== -1) {
+    while (!ant.done) {
+      const cur = ant.current;
       let best = -1;
       let bestD = Infinity;
-      for (let c = this.unvisitedHead; c !== -1; c = this.next[c]) {
+      ant.forEachUnvisited((c) => {
         const d = this.distance(cur, c);
         if (d < bestD) {
           bestD = d;
           best = c;
         }
-      }
+      });
       len += bestD;
-      this.removeUnvisited(best);
-      cur = best;
+      ant.moveTo(best);
     }
-    return len + this.distance(cur, 0) || 1;
+    return len + this.distance(ant.current, 0) || 1;
   }
 
   private weight(i: number, j: number): number {
@@ -272,7 +245,17 @@ export class AntColony {
     return Math.pow(tau, this.params.alpha) * Math.pow(eta, this.params.beta);
   }
 
-  private chooseNext(cur: number): number {
+  /** Crea una hormiga en `start` (o en una ciudad aleatoria). */
+  spawnAnt(start = Math.floor(this.rng() * this.n)): AntWalker {
+    return new AntWalker(this.n, start);
+  }
+
+  /**
+   * Regla de transición: elige la siguiente ciudad de la hormiga según
+   * feromona^α · (1/d)^β entre sus candidatos no visitados.
+   */
+  chooseNext(ant: AntWalker): number {
+    const cur = ant.current;
     const cand = this.neighbors[cur];
     let total = 0;
     let bestW = -1;
@@ -281,7 +264,7 @@ export class AntColony {
     const ids: number[] = [];
     for (let k = 0; k < cand.length; k++) {
       const c = cand[k];
-      if (this.visited[c]) continue;
+      if (ant.isVisited(c)) continue;
       const w = this.weight(cur, c);
       weights.push(w);
       ids.push(c);
@@ -294,13 +277,13 @@ export class AntColony {
 
     if (ids.length === 0) {
       // Todos los candidatos visitados: se recorre la lista de no visitadas.
-      for (let c = this.unvisitedHead; c !== -1; c = this.next[c]) {
+      ant.forEachUnvisited((c) => {
         const w = this.weight(cur, c);
         if (w > bestW) {
           bestW = w;
           bestC = c;
         }
-      }
+      });
       return bestC;
     }
 
@@ -315,36 +298,35 @@ export class AntColony {
   }
 
   private constructTour(): Int32Array {
-    const tour = new Int32Array(this.n);
-    this.resetUnvisited();
-    const start = Math.floor(this.rng() * this.n);
-    this.removeUnvisited(start);
-    tour[0] = start;
-    for (let step = 1; step < this.n; step++) {
-      const nxt = this.chooseNext(tour[step - 1]);
-      this.removeUnvisited(nxt);
-      tour[step] = nxt;
-    }
-    return tour;
+    const ant = this.spawnAnt();
+    while (!ant.done) ant.moveTo(this.chooseNext(ant));
+    return ant.tour;
   }
 
-  /** Ejecuta una iteración completa de la colonia. */
+  /** Ejecuta una iteración completa de la colonia (modo rápido). */
   step(): IterationResult {
     if (this.n < 3) {
       return { iteration: this.iteration, iterationBest: 0, bestLength: 0, improved: false };
     }
-    // Cada hormiga construye su recorrido; guardamos los mejores (ranking).
-    const w = Math.max(1, Math.min(RANK_WIDTH, this.params.ants));
-    const ranked: { tour: Int32Array; len: number }[] = [];
-    for (let a = 0; a < this.params.ants; a++) {
-      const tour = this.constructTour();
-      const len = this.tourLength(tour);
-      if (ranked.length < w || len < ranked[ranked.length - 1].len) {
-        ranked.push({ tour, len });
-        ranked.sort((x, y) => x.len - y.len);
-        if (ranked.length > w) ranked.pop();
-      }
+    const tours: Int32Array[] = [];
+    for (let a = 0; a < this.params.ants; a++) tours.push(this.constructTour());
+    return this.completeIteration(tours);
+  }
+
+  /**
+   * Cierra una iteración con los recorridos terminados por las hormigas:
+   * búsqueda local, actualización del mejor, evaporación y depósito.
+   * Lo usan tanto el modo rápido como la simulación en vivo.
+   */
+  completeIteration(tours: Int32Array[]): IterationResult {
+    if (tours.length === 0) {
+      return { iteration: this.iteration, iterationBest: this.bestLength, bestLength: this.bestLength, improved: false };
     }
+    const w = Math.max(1, Math.min(RANK_WIDTH, tours.length));
+    const ranked = tours
+      .map((tour) => ({ tour: tour.slice(), len: this.tourLength(tour) }))
+      .sort((x, y) => x.len - y.len)
+      .slice(0, w);
 
     if (this.params.localSearch) {
       ranked[0].len = this.twoOpt(ranked[0].tour, ranked[0].len);

@@ -9,8 +9,16 @@ export interface TspRendererProps {
   snapshot: SimulationSnapshot;
   /** El usuario coloca una ciudad (coordenadas normalizadas 0..1). */
   onAddCity: (city: City) => void;
-  /** Anima hormigas recorriendo la mejor ruta. */
-  animateAnts: boolean;
+  /** Dibuja el camino recorrido por cada hormiga en esta vuelta. */
+  showAntPaths: boolean;
+  /** Dibuja la mejor ruta encontrada. */
+  showBestTour: boolean;
 }
 
 export type RendererMode = "2d" | "3d";
+
+/** Opacidad visual de un rastro: se desvanece al evaporarse. */
+export function trailAlpha(intensity: number): number {
+  const v = (intensity - 0.04) / 0.96;
+  return v <= 0 ? 0 : Math.pow(v, 1.6);
+}

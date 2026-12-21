@@ -32,32 +32,41 @@ const copy = (es: boolean) => ({
   uniform: es ? "Uniforme" : "Uniform",
   clustered: es ? "Regiones" : "Clusters",
   speed: es ? "Iteraciones por frame" : "Iterations per frame",
-  ants: es ? "Hormigas" : "Ants",
+  antSpeed: es ? "Velocidad de las hormigas" : "Ant speed",
+  live: es ? "En vivo" : "Live",
+  fast: es ? "Rápido" : "Fast",
+  modeHint: es
+    ? "En vivo: cada hormiga sale del nido (naranja) y elige su camino. Rojo = explorando, ámbar = siguiendo un rastro fuerte. Rápido: muchas iteraciones por frame para converger."
+    : "Live: each ant leaves the nest (orange) and picks its path. Red = exploring, amber = following a strong trail. Fast: many iterations per frame to converge.",
+  showPaths: es ? "Ver camino de cada hormiga" : "Show each ant's path",
+  showBest: es ? "Ver mejor ruta" : "Show best route",
+  ants: es ? "Hormigas por iteración" : "Ants per iteration",
   alpha: es ? "α · peso de la feromona" : "α · pheromone weight",
   beta: es ? "β · peso de la distancia" : "β · distance weight",
   rho: es ? "ρ · evaporación" : "ρ · evaporation",
   q0: es ? "q₀ · elección voraz" : "q₀ · greedy choice",
   candidates: es ? "Vecinos candidatos" : "Candidate neighbours",
   localSearch: es ? "Búsqueda local 2-opt" : "2-opt local search",
-  showAnts: es ? "Animar hormigas" : "Animate ants",
   iteration: es ? "Iteración" : "Iteration",
   best: es ? "Mejor distancia" : "Best length",
   memory: es ? "Aristas en listas vs. matriz n²" : "Edges in lists vs. n² matrix",
   saving: es ? "menos memoria" : "less memory",
-  hint: es ? "Clic en el mapa para añadir ciudades. En 3D arrastra para rotar." : "Click the map to add cities. In 3D drag to rotate.",
+  hint: es ? "Clic en el mapa para añadir destinos. En 3D arrastra para rotar." : "Click the map to add destinations. In 3D drag to rotate.",
   howTitle: es ? "¿Cómo funciona sin matrices?" : "How does it work without matrices?",
   how: es
     ? [
         "Feromonas: cada ciudad apunta a una lista enlazada con solo las aristas que alguna hormiga recorrió. Las demás valen τmin implícitamente.",
         "Evaporación perezosa en O(1): se multiplica un factor global en vez de recorrer todas las aristas; las que se apagan se podan de la lista.",
         "Distancias calculadas al vuelo y listas de k vecinos cercanos: cada decisión evalúa k opciones, no n.",
-        "Ciudades por visitar en una lista doblemente enlazada: quitar una ciudad cuesta O(1).",
+        "Ciudades por visitar en una lista doblemente enlazada por hormiga: quitar una ciudad cuesta O(1).",
+        "En vivo, cada iteración suelta N hormigas desde el nido. Al volver todas, la feromona se evapora y las mejores rutas depositan más: los rastros débiles se apagan y las hormigas siguientes se concentran en los fuertes.",
       ]
     : [
         "Pheromones: each city points to a linked list holding only edges some ant has walked. All others are τmin implicitly.",
         "Lazy O(1) evaporation: a global factor is scaled instead of touching every edge; faded edges are pruned from the list.",
         "Distances computed on the fly plus k-nearest candidate lists: each decision weighs k options, not n.",
-        "Unvisited cities in a doubly linked list: removing a city is O(1).",
+        "Each ant keeps unvisited cities in a doubly linked list: removing a city is O(1).",
+        "In live mode each iteration releases N ants from the nest. When all return, pheromone evaporates and the best routes deposit more: weak trails fade and the next ants concentrate on strong ones.",
       ],
   archTitle: es ? "Arquitectura limpia" : "Clean architecture",
   arch: es
@@ -141,7 +150,8 @@ export function AcoTspExperiment() {
   const [mode, setMode] = useState<RendererMode>("3d");
   const [cityCount, setCityCount] = useState(60);
   const [scenario, setScenario] = useState<ScenarioKind>("uniform");
-  const [showAnts, setShowAnts] = useState(true);
+  const [showPaths, setShowPaths] = useState(false);
+  const [showBest, setShowBest] = useState(true);
   const { snapshot, params } = sim;
 
   const saving = snapshot.matrixCells > 0 ? 1 - snapshot.storedEdges / snapshot.matrixCells : 0;
@@ -185,7 +195,7 @@ export function AcoTspExperiment() {
             </div>
           </div>
           <div className="relative aspect-square w-full sm:aspect-[4/3]">
-            <Renderer snapshot={snapshot} onAddCity={sim.addCity} animateAnts={showAnts} />
+            <Renderer snapshot={snapshot} onAddCity={sim.addCity} showAntPaths={showPaths} showBestTour={showBest} />
           </div>
           <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#6b6b70]">{t.hint}</p>
         </section>
@@ -244,8 +254,25 @@ export function AcoTspExperiment() {
           </div>
 
           <div className="space-y-4 rounded-xl border border-white/[.08] bg-white/[.03] p-4">
-            <Slider label={t.speed} value={sim.speed} min={1} max={20} step={1} onChange={sim.setSpeed} />
-            <Slider label={t.ants} value={params.ants} min={1} max={60} step={1} onChange={(v) => sim.updateParams({ ants: v })} />
+            <div className="internal-mono flex w-fit overflow-hidden rounded-full border border-white/10 text-xs">
+              {(["live", "fast"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => sim.setMode(m)}
+                  className={cn("px-3.5 py-1.5", sim.mode === m ? "bg-[#FAFAF9] text-[#0A0A0B]" : "text-[#9B9BA1]")}
+                >
+                  {m === "live" ? t.live : t.fast}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs leading-relaxed text-[#6b6b70]">{t.modeHint}</p>
+            {sim.mode === "live" ? (
+              <Slider label={t.antSpeed} value={sim.antSpeed} min={0.1} max={6} step={0.1} onChange={sim.setAntSpeed} format={(v) => `${v.toFixed(1)}×`} />
+            ) : (
+              <Slider label={t.speed} value={sim.speed} min={1} max={20} step={1} onChange={sim.setSpeed} />
+            )}
+            <Slider label={t.ants} value={params.ants} min={1} max={80} step={1} onChange={(v) => sim.updateParams({ ants: v })} />
             <Slider label={t.alpha} value={params.alpha} min={0} max={5} step={0.1} onChange={(v) => sim.updateParams({ alpha: v })} format={(v) => v.toFixed(1)} />
             <Slider label={t.beta} value={params.beta} min={0} max={10} step={0.1} onChange={(v) => sim.updateParams({ beta: v })} format={(v) => v.toFixed(1)} />
             <Slider label={t.rho} value={params.rho} min={0.01} max={0.9} step={0.01} onChange={(v) => sim.updateParams({ rho: v })} format={(v) => v.toFixed(2)} />
@@ -256,8 +283,12 @@ export function AcoTspExperiment() {
               {t.localSearch}
             </label>
             <label className="flex items-center gap-2 text-sm text-[#d4d4d2]">
-              <input type="checkbox" checked={showAnts} onChange={(e) => setShowAnts(e.target.checked)} className="accent-emerald-400" />
-              {t.showAnts}
+              <input type="checkbox" checked={showPaths} onChange={(e) => setShowPaths(e.target.checked)} className="accent-emerald-400" />
+              {t.showPaths}
+            </label>
+            <label className="flex items-center gap-2 text-sm text-[#d4d4d2]">
+              <input type="checkbox" checked={showBest} onChange={(e) => setShowBest(e.target.checked)} className="accent-emerald-400" />
+              {t.showBest}
             </label>
           </div>
         </aside>
@@ -279,7 +310,7 @@ export function AcoTspExperiment() {
           <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.archTitle}</h2>
           <p className="mt-4 text-[#9B9BA1]">{t.arch}</p>
           <pre className="internal-mono mt-4 overflow-x-auto rounded-xl border border-white/[.08] bg-black/40 p-4 text-xs leading-relaxed text-[#9B9BA1]">
-{`domain/aco-tsp/        ← colonia + listas enlazadas
+{`domain/aco-tsp/        ← colonia, hormigas, listas enlazadas
 application/aco-tsp/   ← caso de uso TspSimulation
 infra/aco-tsp/         ← RNG y generadores de ciudades
 presentation/…/aco-tsp/
