@@ -61,6 +61,14 @@ export function FooterSection() {
                   {t.appsSectionTitle}
                 </Link>
               </li>
+              <li>
+                <Link
+                  href="/experimentos"
+                  className="text-slate-300 hover:text-white text-sm transition-colors"
+                >
+                  Experimentos
+                </Link>
+              </li>
             </ul>
           </div>
 
