@@ -195,7 +195,7 @@ export function AcoArticle({ es, part }: { es: boolean; part: ArticlePart }) {
   const content = es ? ES : EN;
   const sections = PARTS[part].map((i) => content.sections[i]);
   return (
-    <article className="max-w-3xl">
+    <article>
       {part === "details" && <h2 className="text-3xl font-bold tracking-tight text-[#FAFAF9]">{content.heading}</h2>}
       {sections.map((s, idx) => (
         <section key={s.title} className={idx === 0 && part !== "details" ? "" : "mt-10"}>

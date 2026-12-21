@@ -20,8 +20,8 @@ const copy = (es: boolean) => ({
   eyebrow: es ? "EXPERIMENTO · METAHEURÍSTICAS" : "EXPERIMENT · METAHEURISTICS",
   title: es ? "Colonia de hormigas: la ruta del turista" : "Ant colony: the tourist's route",
   intro: es
-    ? "¿Cómo puede una colonia de hormigas, sin un líder ni un mapa, encontrar el camino más corto? En este experimento uso esa misma idea para resolver un problema clásico de la computación: planificar la ruta de un turista por una ciudad. Abajo te cuento qué es el algoritmo de colonia de hormigas, puedes verlo funcionar en vivo y al final explico cómo está hecho y dónde se usa."
-    : "How can an ant colony, with no leader and no map, find the shortest path? In this experiment I use that same idea to solve a classic computing problem: planning a tourist's route through a city. Below I explain what the ant colony algorithm is, you can watch it run live, and at the end I explain how it is built and where it is used.",
+    ? "¿Cómo puede una colonia de hormigas, sin un líder ni un mapa, encontrar el camino más corto? En este experimento uso esa misma idea para resolver un problema clásico de la computación: planificar la ruta de un turista por una ciudad. Aquí abajo lo puedes ver funcionar en vivo y, debajo de la simulación, te cuento qué es el algoritmo, cómo está hecho y dónde se usa."
+    : "How can an ant colony, with no leader and no map, find the shortest path? In this experiment I use that same idea to solve a classic computing problem: planning a tourist's route through a city. Watch it run live right below, and under the simulation I explain what the algorithm is, how it is built and where it is used.",
   play: es ? "Iniciar" : "Start",
   pause: es ? "Pausar" : "Pause",
   step: es ? "Paso" : "Step",
@@ -145,16 +145,10 @@ export function AcoTspExperiment() {
     <main className="mx-auto w-full max-w-[1280px] px-[clamp(20px,5vw,56px)] py-14 text-foreground">
       <p className="internal-mono text-xs tracking-[.12em] text-[#6b6b70]">{t.eyebrow}</p>
       <h1 className="mt-3 text-4xl font-bold tracking-tight text-[#FAFAF9] md:text-5xl">{t.title}</h1>
-      <p className="mt-4 max-w-3xl text-lg text-[#9B9BA1]">{t.intro}</p>
+      <p className="mt-4 text-lg text-[#9B9BA1]">{t.intro}</p>
 
-      <div className="mt-12">
-        <AcoArticle es={es} part="intro" />
-      </div>
-      <div className="mt-12">
-        <AcoArticle es={es} part="legend" />
-      </div>
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
           {/* vista */}
           <section className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
@@ -291,10 +285,16 @@ export function AcoTspExperiment() {
       </div>
 
         <div className="mt-12">
+            <AcoArticle es={es} part="legend" />
+          </div>
+        <div className="mt-12">
+            <AcoArticle es={es} part="intro" />
+          </div>
+        <div className="mt-12">
             <AcoArticle es={es} part="details" />
           </div>
 
-        <div className="mt-14 max-w-3xl">
+        <div className="mt-14">
           <section>
             <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.archTitle}</h2>
             <p className="mt-4 text-[#9B9BA1]">{t.arch}</p>
