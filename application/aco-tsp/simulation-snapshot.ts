@@ -10,6 +10,9 @@ export interface AntView {
   trail: number;
   /** Ya visitó todos los lugares y vuelve al hotel. */
   returning: boolean;
+  /** Última esquina por la que pasó (para dibujar el rastro hasta la hormiga). */
+  tailX: number;
+  tailY: number;
 }
 
 export type SimulationMode = "live" | "fast";
@@ -28,6 +31,11 @@ export interface SimulationSnapshot {
   stopNodes: readonly number[];
   /** Feromona por tramo de calle (0..1), índice = segmento del mapa. */
   streetHeat: Float32Array;
+  /**
+   * Rastro que dejan las hormigas al caminar en esta vuelta (0..1 por tramo).
+   * Se refuerza con cada hormiga que pasa y se desvanece con el tiempo.
+   */
+  freshTrail: Float32Array;
   /** Mejor ruta como secuencia de esquinas (cerrada, vuelve al hotel). */
   bestRoute: readonly number[];
   /** Orden de visita de los lugares en la mejor ruta. */

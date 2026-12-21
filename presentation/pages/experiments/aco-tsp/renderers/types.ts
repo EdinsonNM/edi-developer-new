@@ -28,3 +28,8 @@ export function trailAlpha(intensity: number): number {
 export function antRgb(trail: number): [number, number, number] {
   return [248, Math.round(113 + 78 * trail), Math.round(113 - 77 * trail)];
 }
+
+/** Opacidad de un tramo: feromona de la colonia o rastro fresco de las hormigas. */
+export function streetAlpha(heat: number, fresh: number): number {
+  return Math.max(trailAlpha(heat), Math.min(1, fresh));
+}

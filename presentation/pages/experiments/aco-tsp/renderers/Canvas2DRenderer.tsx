@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import type { SimulationSnapshot } from "@/application/aco-tsp";
 import type { CityMap } from "@/domain/aco-tsp";
 import { hash01 } from "./city-scenery";
-import { antRgb, trailAlpha, type TspRendererProps } from "./types";
+import { antRgb, streetAlpha, type TspRendererProps } from "./types";
 
 const PAD = 14;
 
@@ -152,7 +152,7 @@ export function Canvas2DRenderer({ snapshot, onAddStop, showBestTour, placeName 
 
       // feromona sobre las calles: se apaga al evaporarse
       map.segments.forEach((s, i) => {
-        const alpha = trailAlpha(snap.streetHeat[i] ?? 0);
+        const alpha = streetAlpha(snap.streetHeat[i] ?? 0, snap.freshTrail[i] ?? 0);
         if (alpha < 0.02) return;
         const a = map.nodes[s.a];
         const b = map.nodes[s.b];
@@ -177,6 +177,16 @@ export function Canvas2DRenderer({ snapshot, onAddStop, showBestTour, placeName 
         });
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+
+      // rastro que va dejando cada hormiga desde la última esquina
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.75)";
+      ctx.lineWidth = road * 0.3;
+      for (const ant of snap.ants) {
+        ctx.beginPath();
+        ctx.moveTo(X(ant.tailX), Y(ant.tailY));
+        ctx.lineTo(X(ant.x), Y(ant.y));
+        ctx.stroke();
       }
 
       // hormigas (caminan por las calles)

@@ -6,7 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { SimulationSnapshot } from "@/application/aco-tsp";
 import type { CityMap } from "@/domain/aco-tsp";
 import { createWindowTexture, hash01 } from "./city-scenery";
-import { antRgb, trailAlpha, type TspRendererProps } from "./types";
+import { antRgb, streetAlpha, type TspRendererProps } from "./types";
 
 const WORLD = 100; // el mapa 0..1 se extiende a [-50, 50] en X/Z
 const ROAD = 1.7; // ancho de calle
@@ -316,6 +316,17 @@ export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }
     antMesh.count = 0;
     scene.add(antMesh);
 
+    // rastro desde la última esquina hasta cada hormiga
+    const tailPos = new Float32Array(MAX_ANTS * 6);
+    const tailGeo = new THREE.BufferGeometry();
+    tailGeo.setAttribute("position", new THREE.BufferAttribute(tailPos, 3));
+    const tails = new THREE.LineSegments(
+      tailGeo,
+      new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.9 })
+    );
+    tails.frustumCulled = false;
+    scene.add(tails);
+
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const yAxis = new THREE.Vector3(0, 1, 0);
@@ -344,7 +355,7 @@ export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }
       if (city) {
         const heat = city.heatMesh;
         for (let i = 0; i < snap.map.segments.length; i++) {
-          const a = trailAlpha(snap.streetHeat[i] ?? 0);
+          const a = streetAlpha(snap.streetHeat[i] ?? 0, snap.freshTrail[i] ?? 0);
           heat.setColorAt(i, col.setRGB(a, 0.62 * a, 0.12 * a));
         }
         if (heat.instanceColor) heat.instanceColor.needsUpdate = true;
@@ -386,6 +397,12 @@ export function Three3DRenderer({ snapshot, onAddStop, showBestTour, placeName }
         const [r, g, b] = antRgb(ant.trail);
         antMesh.setColorAt(k, col.setRGB(r / 255, g / 255, b / 255));
       }
+      for (let k = 0; k < count; k++) {
+        const ant = snap.ants[k];
+        tailPos.set([W(ant.tailX), 0.14, W(ant.tailY), W(ant.x), 0.14, W(ant.y)], k * 6);
+      }
+      tailGeo.setDrawRange(0, count * 2);
+      (tailGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
       antMesh.count = count;
       antMesh.instanceMatrix.needsUpdate = true;
       if (antMesh.instanceColor) antMesh.instanceColor.needsUpdate = true;

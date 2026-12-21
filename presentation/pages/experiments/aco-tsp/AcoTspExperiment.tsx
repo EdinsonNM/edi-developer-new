@@ -9,6 +9,7 @@ import { useTspSimulation } from "./use-tsp-simulation";
 import { Canvas2DRenderer } from "./renderers/Canvas2DRenderer";
 import type { RendererMode } from "./renderers/types";
 import { placeName } from "./places";
+import { AcoArticle } from "./AcoArticle";
 
 const Three3DRenderer = dynamic(() => import("./renderers/Three3DRenderer").then((m) => m.Three3DRenderer), {
   ssr: false,
@@ -51,24 +52,6 @@ const copy = (es: boolean) => ({
   saving: es ? "menos memoria" : "less memory",
   hint: es ? "Clic en una esquina para añadir un lugar. En 3D arrastra para rotar." : "Click a corner to add a place. In 3D drag to rotate.",
   km: "km",
-  howTitle: es ? "¿Cómo funciona sin matrices?" : "How does it work without matrices?",
-  how: es
-    ? [
-        "Feromonas: cada ciudad apunta a una lista enlazada con solo las aristas que alguna hormiga recorrió. Las demás valen τmin implícitamente.",
-        "Evaporación perezosa en O(1): se multiplica un factor global en vez de recorrer todas las aristas; las que se apagan se podan de la lista.",
-        "Las distancias son por las calles: Dijkstra sobre la red de esquinas (con adyacencia en listas enlazadas), calculado solo desde los lugares que se consultan.",
-        "Listas de k vecinos cercanos: cada decisión evalúa k opciones, no n.",
-        "Ciudades por visitar en una lista doblemente enlazada por hormiga: quitar una ciudad cuesta O(1).",
-        "En vivo, cada iteración suelta N hormigas desde el nido. Al volver todas, la feromona se evapora y las mejores rutas depositan más: los rastros débiles se apagan y las hormigas siguientes se concentran en los fuertes.",
-      ]
-    : [
-        "Pheromones: each city points to a linked list holding only edges some ant has walked. All others are τmin implicitly.",
-        "Lazy O(1) evaporation: a global factor is scaled instead of touching every edge; faded edges are pruned from the list.",
-        "Distances follow the streets: Dijkstra over the street graph (adjacency in linked lists), computed only from the places queried.",
-        "k-nearest candidate lists: each decision weighs k options, not n.",
-        "Each ant keeps unvisited cities in a doubly linked list: removing a city is O(1).",
-        "In live mode each iteration releases N ants from the nest. When all return, pheromone evaporates and the best routes deposit more: weak trails fade and the next ants concentrate on strong ones.",
-      ],
   archTitle: es ? "Arquitectura limpia" : "Clean architecture",
   arch: es
     ? "El dominio (colonia, listas enlazadas) y el caso de uso no conocen React ni three.js. La vista 2D (canvas) y la 3D (three.js) implementan el mismo contrato y reciben la misma instantánea, por eso puedes cambiar entre ellas sin perder el progreso."
@@ -166,7 +149,7 @@ export function AcoTspExperiment() {
 
       <div className="mt-10 grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* vista */}
-        <section className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-white/[.08] bg-[#0d0d10]/80">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.08] px-4 py-3">
             <div className="internal-mono flex overflow-hidden rounded-full border border-white/10 text-xs">
               {(["2d", "3d"] as const).map((m) => (
@@ -195,7 +178,7 @@ export function AcoTspExperiment() {
               </Btn>
             </div>
           </div>
-          <div className="relative aspect-square w-full sm:aspect-[4/3]">
+          <div className="relative aspect-square w-full sm:aspect-[4/3] lg:aspect-auto lg:min-h-[560px] lg:flex-1">
             <Renderer snapshot={snapshot} onAddStop={sim.addStop} showBestTour={showBest} placeName={nameOf} />
           </div>
           <p className="border-t border-white/[.08] px-4 py-2.5 text-xs text-[#6b6b70]">{t.hint}</p>
@@ -295,18 +278,9 @@ export function AcoTspExperiment() {
         </aside>
       </div>
 
-      <div className="mt-14 grid gap-8 md:grid-cols-2">
-        <section>
-          <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.howTitle}</h2>
-          <ul className="mt-4 space-y-3 text-[#9B9BA1]">
-            {t.how.map((line) => (
-              <li key={line} className="flex gap-2">
-                <span className="shrink-0 text-amber-300" aria-hidden>•</span>
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+      <AcoArticle es={es} />
+
+      <div className="mt-14 max-w-3xl">
         <section>
           <h2 className="text-2xl font-semibold text-[#FAFAF9]">{t.archTitle}</h2>
           <p className="mt-4 text-[#9B9BA1]">{t.arch}</p>

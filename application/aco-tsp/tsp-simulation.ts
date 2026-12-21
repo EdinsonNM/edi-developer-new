@@ -16,6 +16,10 @@ export interface TspSimulationDeps {
 }
 
 const HISTORY_LIMIT = 400;
+/** Feromona visible que deja cada hormiga al recorrer un tramo de calle. */
+const TRAIL_DEPOSIT = 0.22;
+/** Segundos para que el rastro fresco se reduzca a ~37% (evaporación visual). */
+const TRAIL_FADE_SECONDS = 7;
 /** Índice del hotel (de donde salen y a donde vuelven las hormigas). */
 const HOTEL = 0;
 
@@ -27,7 +31,11 @@ interface LiveAnt {
   to: number;
   /** Esquinas del tramo actual y distancia acumulada en cada una. */
   route: number[];
+  /** Tramo de calle entre route[i] y route[i+1]. */
+  routeSegs: number[];
   cumulative: number[];
+  /** Tramos del tramo actual ya marcados con rastro. */
+  marked: number;
   /** Distancia recorrida en el tramo actual. */
   traveled: number;
   returning: boolean;
@@ -57,10 +65,12 @@ export class TspSimulation {
   private live: LiveAnt[] = [];
   private segCache = new Map<number, number[]>();
   private heat: Float32Array;
+  private fresh: Float32Array;
 
   constructor(private readonly deps: TspSimulationDeps) {
     this.network = new StreetNetwork(deps.mapGenerator.generate());
     this.heat = new Float32Array(this.network.map.segments.length);
+    this.fresh = new Float32Array(this.network.map.segments.length);
   }
 
   getParams(): AcoParams {
@@ -82,6 +92,7 @@ export class TspSimulation {
   newCity(count: number): void {
     this.network = new StreetNetwork(this.deps.mapGenerator.generate());
     this.heat = new Float32Array(this.network.map.segments.length);
+    this.fresh = new Float32Array(this.network.map.segments.length);
     this.randomStops(count);
   }
 
@@ -124,6 +135,7 @@ export class TspSimulation {
         ? new AntColony(this.stops, this.params, this.deps.rng, (i, j) => this.network.distance(nodes[i], nodes[j]))
         : null;
     this.live = [];
+    this.fresh.fill(0);
     if (this.mode === "live") this.releaseAnts();
     this.version++;
   }
@@ -147,6 +159,10 @@ export class TspSimulation {
     if (!colony) return;
     if (this.live.length === 0) this.releaseAnts();
 
+    // el rastro fresco se evapora poco a poco
+    const fade = Math.exp(-dt / TRAIL_FADE_SECONDS);
+    for (let i = 0; i < this.fresh.length; i++) this.fresh[i] *= fade;
+
     for (const ant of this.live) {
       let budget = speed * dt;
       while (budget > 0 && !ant.finished) {
@@ -155,8 +171,11 @@ export class TspSimulation {
         if (budget < remaining) {
           ant.traveled += budget;
           budget = 0;
+          this.markTrail(ant);
         } else {
           budget -= remaining;
+          ant.traveled = legLen;
+          this.markTrail(ant);
           this.arrive(ant, colony);
         }
       }
@@ -191,6 +210,7 @@ export class TspSimulation {
           ...pos,
           trail: Math.min(1, c.pheromone(ant.from, ant.to) / max),
           returning: ant.returning,
+          ...this.tailOf(ant),
         });
       }
     }
@@ -210,6 +230,7 @@ export class TspSimulation {
       stops: this.stops,
       stopNodes: this.stopNodes,
       streetHeat: this.heat,
+      freshTrail: this.fresh,
       bestRoute,
       bestOrder,
       ants,
@@ -261,7 +282,9 @@ export class TspSimulation {
         from: HOTEL,
         to,
         route: [],
+        routeSegs: [],
         cumulative: [],
+        marked: 0,
         traveled: 0,
         returning: false,
         finished: false,
@@ -273,7 +296,11 @@ export class TspSimulation {
 
   /** Calcula las esquinas del tramo from → to por la red de calles. */
   private planLeg(ant: LiveAnt): void {
-    ant.route = this.network.path(this.stopNodes[ant.from], this.stopNodes[ant.to]);
+    const fromNode = this.stopNodes[ant.from];
+    const toNode = this.stopNodes[ant.to];
+    ant.route = this.network.path(fromNode, toNode);
+    ant.routeSegs = this.network.pathSegments(fromNode, toNode);
+    ant.marked = 0;
     ant.cumulative = [0];
     for (let i = 1; i < ant.route.length; i++) {
       const p = this.network.map.nodes[ant.route[i - 1]];
@@ -299,6 +326,22 @@ export class TspSimulation {
       ant.to = next;
     }
     this.planLeg(ant);
+  }
+
+  /** Deja rastro en cada tramo de calle que la hormiga termina de recorrer. */
+  private markTrail(ant: LiveAnt): void {
+    while (ant.marked < ant.routeSegs.length && ant.cumulative[ant.marked + 1] <= ant.traveled + 1e-9) {
+      const s = ant.routeSegs[ant.marked];
+      this.fresh[s] = Math.min(1, this.fresh[s] + TRAIL_DEPOSIT);
+      ant.marked++;
+    }
+  }
+
+  /** Última esquina alcanzada en el tramo actual. */
+  private tailOf(ant: LiveAnt): { tailX: number; tailY: number } {
+    const node = ant.route[Math.min(ant.marked, ant.route.length - 1)] ?? ant.route[0];
+    const p = this.network.map.nodes[node];
+    return { tailX: p.x, tailY: p.y };
   }
 
   private positionOn(ant: LiveAnt): { x: number; y: number; angle: number } {
